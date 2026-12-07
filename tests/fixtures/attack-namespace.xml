@@ -14,6 +14,7 @@
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL/>
   <Icon>https://raw.githubusercontent.com/even512/unraid-apps/main/icons/test.png</Icon>
+  <x:Evil>1</x:Evil>
   <ExtraParams/>
   <PostArgs/>
   <CPUset/>
