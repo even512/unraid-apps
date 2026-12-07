@@ -1,0 +1,5 @@
+.werkstatt-belegt
+.env
+.env.*
+*.tmp
+.DS_Store

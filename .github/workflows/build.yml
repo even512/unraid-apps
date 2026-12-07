@@ -1,0 +1,105 @@
+name: Apps bauen
+
+# Baut bei Push auf main nur die geänderten apps/<name>/ und pusht sie als
+# <DOCKERHUB_USERNAME>/<name>:latest und :sha-<kurz> (linux/amd64) zu Docker Hub.
+# Voraussetzung (einmalig): Repo-Secrets DOCKERHUB_USERNAME und DOCKERHUB_TOKEN.
+# Fehlen sie, wird nur gebaut (ohne Push) und ein Hinweis ausgegeben.
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'apps/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/check-templates.yml
+
+  detect:
+    needs: check
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.d.outputs.apps }}
+    steps:
+      - name: Quellen auschecken
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Geänderte Apps ermitteln
+        id: d
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          all=1
+          if [ "$EVENT" = "push" ] \
+            && [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ] \
+            && git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
+            && ! git diff --name-only "$BEFORE" HEAD | grep -qx '.github/workflows/build.yml'; then
+            all=0
+          fi
+          if [ "$all" = 1 ]; then
+            names="$(find apps -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort)"
+          else
+            names="$(git diff --name-only "$BEFORE" HEAD -- apps | cut -d/ -f2 | sort -u)"
+          fi
+          list=""
+          for n in $names; do
+            if [[ "$n" =~ ^[a-z0-9-]{1,40}$ ]] && [ -f "apps/$n/Dockerfile" ]; then
+              list="$list\"$n\","
+            fi
+          done
+          echo "apps=[${list%,}]" >> "$GITHUB_OUTPUT"
+          echo "Zu bauende Apps: [${list%,}]"
+
+  build:
+    needs: detect
+    if: needs.detect.outputs.apps != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJson(needs.detect.outputs.apps) }}
+    env:
+      HAS_SECRETS: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+      IMAGE_NS: ${{ secrets.DOCKERHUB_USERNAME || 'even512' }}
+    steps:
+      - name: Quellen auschecken
+        uses: actions/checkout@v7
+
+      - name: Hinweis bei fehlenden Secrets
+        if: env.HAS_SECRETS != 'true'
+        run: |
+          echo "::warning::DOCKERHUB_USERNAME/DOCKERHUB_TOKEN fehlen - es wird nur gebaut, nichts gepusht. Einmalig setzen: gh secret set DOCKERHUB_USERNAME -R even512/unraid-apps (und DOCKERHUB_TOKEN)."
+
+      - name: Kurze Commit-ID ermitteln
+        id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Docker Buildx einrichten
+        uses: docker/setup-buildx-action@v4
+
+      - name: Bei Docker Hub anmelden
+        if: env.HAS_SECRETS == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Image bauen (und pushen, falls Secrets vorhanden)
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/${{ matrix.app }}
+          platforms: linux/amd64
+          push: ${{ env.HAS_SECRETS == 'true' }}
+          tags: |
+            ${{ env.IMAGE_NS }}/${{ matrix.app }}:latest
+            ${{ env.IMAGE_NS }}/${{ matrix.app }}:sha-${{ steps.sha.outputs.short }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,scope=${{ matrix.app }},mode=max

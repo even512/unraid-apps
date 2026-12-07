@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>claude-other</Name>
+  <Repository>even512/test:latest</Repository>
+  <Registry>https://hub.docker.com/r/even512/test</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell/>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/even512/unraid-apps</Support>
+  <Project>https://github.com/even512/unraid-apps</Project>
+  <Overview>Testdienst.</Overview>
+  <Category>Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <TemplateURL/>
+  <Icon>https://raw.githubusercontent.com/even512/unraid-apps/main/icons/test.png</Icon>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <Config Name="Web-Port" Target="8080" Default="8080" Mode="tcp" Description="Port" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/test" Mode="rw" Description="Daten" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/test/config</Config>
+  <Config Name="GREETING" Target="GREETING" Default="" Mode="" Description="Begruessung" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+</Container>

@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>claude-hello</Name>
+  <Repository>even512/hello:latest</Repository>
+  <Registry>https://hub.docker.com/r/even512/hello</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell/>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/even512/unraid-apps</Support>
+  <Project>https://github.com/even512/unraid-apps</Project>
+  <Overview>Beispiel-Dienst: eine statische deutsche Seite mit nginx (unprivilegiert, Port 8080). Dient als Ende-zu-Ende-Test für unraid-apps.</Overview>
+  <Category>Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <TemplateURL/>
+  <Icon/>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <Config Name="Web-Port" Target="8080" Default="8080" Mode="tcp" Description="Port der Webseite" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+</Container>

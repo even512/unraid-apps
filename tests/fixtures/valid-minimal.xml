@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>claude-test</Name>
+  <Repository>even512/test</Repository>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Overview>Minimal.</Overview>
+  <Config Name="Port" Target="80" Default="" Mode="udp" Description="" Type="Port">9000</Config>
+  <Config Name="Pfad" Target="/etc/app/" Default="/mnt/user/appdata/test/" Mode="ro" Description="" Type="Path">/mnt/user/appdata/test/</Config>
+  <Config Name="TOKEN" Target="TOKEN" Default="" Mode="" Description="" Type="Variable" Mask="true"/>
+</Container>

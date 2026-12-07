@@ -1,0 +1,72 @@
+name: Templates prüfen
+
+# Vorstufe der Sicherheitsprüfung: Prüfer-Syntax, Tests mit Angriffs-Templates,
+# Sync-Skript-Test, Einbettungs-Gleichheit und alle echten Templates.
+# (Die eigentliche Sicherheitsgrenze ist die Prüfung im Sync-Skript auf Unraid.)
+on:
+  push:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Quellen auschecken
+        uses: actions/checkout@v7
+
+      - name: PHP einrichten
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+
+      - name: shellcheck bereitstellen
+        run: command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
+
+      - name: Syntax prüfen
+        run: |
+          php -l unraid/validate-template.php
+          php -l tests/run.php
+          bash -n unraid/sync-templates.sh
+          bash -n tests/sync-test.sh
+          bash -n tools/embed-validator.sh
+          shellcheck unraid/sync-templates.sh tests/sync-test.sh tools/embed-validator.sh
+
+      - name: Eingebetteten Prüfer auf Gleichheit prüfen
+        run: bash tools/embed-validator.sh --check
+
+      - name: Zeilenenden des Sync-Skripts prüfen (LF)
+        run: |
+          if grep -q $'\r' unraid/sync-templates.sh; then
+            echo "unraid/sync-templates.sh enthält CR-Zeichen" >&2
+            exit 1
+          fi
+
+      - name: Prüfer-Tests (Angriffs-Templates)
+        run: php tests/run.php
+
+      - name: Sync-Skript-Test
+        run: bash tests/sync-test.sh
+
+      - name: Alle Templates validieren und index.txt abgleichen
+        run: |
+          status=0
+          for f in templates/*.xml; do
+            n="$(basename "$f" .xml)"
+            if ! php unraid/validate-template.php "$f" "$n"; then status=1; fi
+            if ! grep -qx "$n" templates/index.txt; then
+              echo "Template $n fehlt in templates/index.txt" >&2
+              status=1
+            fi
+          done
+          while IFS= read -r n; do
+            case "$n" in '' | '#'*) continue ;; esac
+            if [ ! -f "templates/$n.xml" ]; then
+              echo "index.txt nennt $n, aber templates/$n.xml fehlt" >&2
+              status=1
+            fi
+          done < templates/index.txt
+          exit "$status"
