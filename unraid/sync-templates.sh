@@ -255,7 +255,7 @@ function validate_template(string $raw, string $name): void
             reject("Element $tag enthält Unterelemente");
         }
         $v = (string)$el;
-        if (!in_array($tag, $ownRule, true)) {
+        if (!in_array($tag, $ownRule, true) && !in_array($tag, $emptyOnly, true)) {
             check_text($tag, $v);
         }
 
