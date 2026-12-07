@@ -34,7 +34,9 @@ declare(strict_types=1);
 
 const ALLOWED_IMAGE_PREFIX = 'even512/';
 const ALLOWED_RAW_PREFIX = 'https://raw.githubusercontent.com/even512/';
-const APPDATA_ROOT = '/mnt/user/appdata/';
+const APPDATA_ROOT = '/mnt/user/appdata/claude-';
+const RAW_ICON_BASE = 'https://raw.githubusercontent.com/even512/unraid-apps/main/icons/';
+const MIN_HOST_PORT = 1024;
 const MAX_TEMPLATE_BYTES = 65536;
 
 final class TemplateRejected extends Exception
@@ -51,14 +53,15 @@ function safe(string $v): string
     return preg_replace('/[^\x20-\x7E]/', '?', substr($v, 0, 80)) ?? '?';
 }
 
-/** Kein Markup, keine Steuerzeichen (Schutz vor XSS in der Unraid-Oberfläche). */
+/**
+ * Enger Zeichensatz für Freitext und Config-Attribute (Schutz vor XSS in der Unraid-Oberfläche,
+ * auch bei doppeltem Dekodieren): Buchstaben, Ziffern, Leerzeichen und .,:;!?()/+_-
+ * Ausgeschlossen sind u. a. & " ' ` < > [ ] { } $ = % und alle Steuerzeichen.
+ */
 function check_text(string $label, string $v): void
 {
-    if (preg_match('/[<>]/', $v) === 1) {
-        reject("$label: spitze Klammern nicht erlaubt");
-    }
-    if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $v) === 1) {
-        reject("$label: Steuerzeichen nicht erlaubt");
+    if (preg_match('/\A[\p{L}\p{N} .,:;!?()\/+_-]*\z/u', $v) !== 1) {
+        reject("$label: Zeichen nicht erlaubt (nur Buchstaben, Ziffern, Leerzeichen und .,:;!?()/+_-)");
     }
 }
 
@@ -110,12 +113,12 @@ function check_appdata(string $label, string $v, string $name): void
     }
 }
 
-function check_port(string $label, string $v, bool $allowEmpty): void
+function check_port(string $label, string $v, bool $allowEmpty, int $min = 1): void
 {
     if ($v === '' && $allowEmpty) {
         return;
     }
-    if (preg_match('/\A[0-9]{1,5}\z/', $v) !== 1 || (int)$v < 1 || (int)$v > 65535) {
+    if (preg_match('/\A[0-9]{1,5}\z/', $v) !== 1 || (int)$v < $min || (int)$v > 65535) {
         reject("Port nicht erlaubt ($label): " . safe($v));
     }
 }
@@ -152,6 +155,9 @@ function validate_config(SimpleXMLElement $c, string $name): void
 
     switch ($type) {
         case 'Path':
+            if (($a['Display'] ?? '') !== 'always') {
+                reject('Path-Display muss always sein');
+            }
             check_appdata('Wert', $value, $name);
             check_appdata('Default', $default, $name);
             if (!in_array($mode, ['rw', 'ro'], true)) {
@@ -161,8 +167,8 @@ function validate_config(SimpleXMLElement $c, string $name): void
             break;
         case 'Port':
             check_port('Target', $target, false);
-            check_port('Wert', $value, false);
-            check_port('Default', $default, true);
+            check_port('Host-Port Wert', $value, false, MIN_HOST_PORT);
+            check_port('Host-Port Default', $default, true, MIN_HOST_PORT);
             if (!in_array($mode, ['tcp', 'udp'], true)) {
                 reject('Port-Mode nicht erlaubt: ' . safe($mode));
             }
@@ -235,10 +241,11 @@ function validate_template(string $raw, string $name): void
         }
     }
 
-    $emptyOnly = ['ExtraParams', 'PostArgs', 'Shell', 'MyIP', 'CPUset', 'DateInstalled'];
+    $emptyOnly = ['ExtraParams', 'PostArgs', 'Shell', 'MyIP', 'CPUset', 'DateInstalled', 'TemplateURL'];
     $textOnly = ['Overview', 'Description', 'Category', 'Changes', 'Requires', 'Date'];
-    $rawGithub = '~\A' . preg_quote(ALLOWED_RAW_PREFIX, '~') . '[A-Za-z0-9._/-]+\z~';
-    $link = '~\Ahttps://[A-Za-z0-9.-]+(/[A-Za-z0-9._/?=&%#+-]*)?\z~';
+    // Felder mit eigener strenger Regel (dürfen z. B. [ ] : enthalten); alles andere läuft durch check_text.
+    $ownRule = ['Repository', 'Registry', 'Support', 'Project', 'WebUI', 'Icon'];
+    $link = '~\Ahttps://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?\z~';
     $seen = [];
     $configs = 0;
 
@@ -248,7 +255,9 @@ function validate_template(string $raw, string $name): void
             reject("Element $tag enthält Unterelemente");
         }
         $v = (string)$el;
-        check_text($tag, $v);
+        if (!in_array($tag, $ownRule, true)) {
+            check_text($tag, $v);
+        }
 
         if ($tag === 'Config') {
             $configs++;
@@ -307,15 +316,10 @@ function validate_template(string $raw, string $name): void
                 }
                 break;
             case 'WebUI':
-                if ($v !== '') {
-                    check_url('WebUI', $v, '~\Ahttp://\[IP\]:\[PORT:[0-9]{1,5}\](/[A-Za-z0-9._/?=&%#+-]*)?\z~');
-                }
+                check_url('WebUI', $v, '~\Ahttp://\[IP\]:\[PORT:[0-9]{1,5}\](/[A-Za-z0-9._/-]*)?\z~');
                 break;
             case 'Icon':
-            case 'TemplateURL':
-                if ($v !== '') {
-                    check_url($tag, $v, $rawGithub);
-                }
+                check_url('Icon', $v, '~\A' . preg_quote(RAW_ICON_BASE . $name . '.png', '~') . '\z~');
                 break;
             case 'Beta':
                 if (!in_array($v, ['true', 'false', ''], true)) {
@@ -326,7 +330,7 @@ function validate_template(string $raw, string $name): void
                 reject('Element nicht erlaubt: ' . safe($tag));
         }
     }
-    foreach (['Name', 'Repository', 'Network', 'Privileged'] as $req) {
+    foreach (['Name', 'Repository', 'Network', 'Privileged', 'WebUI', 'Icon'] as $req) {
         if (!isset($seen[$req])) {
             reject("Pflichtelement $req fehlt");
         }
@@ -360,11 +364,11 @@ fetch() {
   local rel="$1" dest="$2"
   if [ -n "${SYNC_SOURCE_DIR:-}" ]; then
     [ -f "$SYNC_SOURCE_DIR/$rel" ] || return 1
-    cp -- "$SYNC_SOURCE_DIR/$rel" "$dest"
+    cp -- "$SYNC_SOURCE_DIR/$rel" "$dest" || return 1
   else
     curl --fail --silent --show-error --proto '=https' \
       --connect-timeout 10 --max-time 30 --retry 2 \
-      --max-filesize "$MAX_BYTES" -o "$dest" "${BASE_URL}${rel}"
+      --max-filesize "$MAX_BYTES" -o "$dest" "${BASE_URL}${rel}" || return 1
   fi
   [ "$(wc -c < "$dest")" -le "$MAX_BYTES" ]
 }
@@ -420,9 +424,17 @@ while IFS= read -r line || [ -n "$line" ]; do
     log "unverändert: $name"
     continue
   fi
-  tmp="$TEMPLATES_DIR/.claude-$name.tmp.$$"
-  cp -- "$WORK/$name.xml" "$tmp"
-  mv -f -- "$tmp" "$target"
+  if ! tmp="$(mktemp "$TEMPLATES_DIR/.claude-$name.XXXXXX")"; then
+    log "ABGELEHNT: $name (Temp-Datei im Zielordner nicht anlegbar)"
+    failures=$((failures + 1))
+    continue
+  fi
+  if ! { cp -- "$WORK/$name.xml" "$tmp" && chmod 644 "$tmp" && mv -f -- "$tmp" "$target"; }; then
+    rm -f -- "$tmp"
+    log "ABGELEHNT: $name (Schreiben fehlgeschlagen)"
+    failures=$((failures + 1))
+    continue
+  fi
   log "aktualisiert: $name -> claude-$name.xml"
 done < "$WORK/index.txt"
 

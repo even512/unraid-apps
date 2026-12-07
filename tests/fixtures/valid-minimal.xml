@@ -5,7 +5,9 @@
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <Overview>Minimal.</Overview>
+  <WebUI>http://[IP]:[PORT:9000]</WebUI>
+  <Icon>https://raw.githubusercontent.com/even512/unraid-apps/main/icons/test.png</Icon>
   <Config Name="Port" Target="80" Default="" Mode="udp" Description="" Type="Port">9000</Config>
-  <Config Name="Pfad" Target="/etc/app/" Default="/mnt/user/appdata/test/" Mode="ro" Description="" Type="Path">/mnt/user/appdata/test/</Config>
+  <Config Name="Pfad" Target="/etc/app/" Default="/mnt/user/appdata/claude-test/" Mode="ro" Description="" Type="Path" Display="always">/mnt/user/appdata/claude-test/</Config>
   <Config Name="TOKEN" Target="TOKEN" Default="" Mode="" Description="" Type="Variable" Mask="true"/>
 </Container>

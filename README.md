@@ -13,6 +13,7 @@ nur auf dieses Repo.
 6. Optional: „Auto Update Applications“ für Image-Updates ohne Klick.
 
 Das Skript danach nie wieder ändern: Es ist die Sicherheitsgrenze und prüft jedes Template selbst.
+Ändert sich der Prüfer (`unraid/validate-template.php`), musst du das Skript in User Scripts neu einfügen, sonst gilt dort noch die alte Prüfung.
 
 ## Neuen Dienst anlegen
 - `apps/<name>/` mit `Dockerfile` und Code. Push auf `main` baut `even512/<name>:latest` und `:sha-<kurz>`.
@@ -22,7 +23,7 @@ Das Skript danach nie wieder ändern: Es ist die Sicherheitsgrenze und prüft je
 
 ## Was Templates dürfen (Allowlist)
 Image nur `even512/…`, Netzwerk `bridge`, nicht privilegiert, keine Extra-Parameter, nur Config-Typen
-Path/Port/Variable, Pfade nur unter `/mnt/user/appdata/<name>`, WebUI/Icon nur feste Muster, kein `<`/`>` in Texten,
+Path/Port/Variable, Pfade nur unter `/mnt/user/appdata/claude-<name>` (nie Tims echte Appdata-Ordner), Host-Ports ab 1024, WebUI und Icon (`icons/<name>.png`) Pflicht mit festem Muster, `TemplateURL` leer, Texte nur Buchstaben/Ziffern/Leerzeichen und `.,:;!?()/+_-`,
 keine Variablen `DOCKER_HOST`/`LD_*`, keine Geheimnisse im Template. Alles andere lehnt der Prüfer ab.
 
 ## Entwickeln

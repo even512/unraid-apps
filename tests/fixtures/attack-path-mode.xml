@@ -18,6 +18,6 @@
   <PostArgs/>
   <CPUset/>
   <Config Name="Web-Port" Target="8080" Default="8080" Mode="tcp" Description="Port" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
-  <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/test" Mode="rw,shared" Description="Daten" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/test/config</Config>
+  <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/claude-test" Mode="rw,shared" Description="Daten" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/claude-test/config</Config>
   <Config Name="GREETING" Target="GREETING" Default="" Mode="" Description="Begruessung" Type="Variable" Display="always" Required="false" Mask="false"></Config>
 </Container>
