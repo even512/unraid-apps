@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2001,SC2012,SC2086
 # Test des Sync-Skripts mit lokalem Fake-Download (SYNC_SOURCE_DIR) und Wegwerf-Zielordner.
 # Braucht php (echter Prüfer). Aufruf: bash tests/sync-test.sh
 set -euo pipefail
