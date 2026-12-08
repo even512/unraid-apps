@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>claude-test</Name>
+  <Repository>even512/test:latest</Repository>
+  <Registry>https://hub.docker.com/r/even512/test</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell/>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/even512/unraid-apps</Support>
+  <Project>https://github.com/even512/unraid-apps</Project>
+  <Overview>Beispiel-Dienst: eine statische deutsche Seite mit nginx (unprivilegiert, Port 8080). Dient als Ende-zu-Ende-Test für unraid-apps.</Overview>
+  <Category>Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <TemplateURL/>
+  <Icon>https://raw.githubusercontent.com/even512/unraid-apps/main/icons/test.png</Icon>
+  <ExtraParams>--security-opt=no-new-privileges --cap-drop=ALL --pids-limit=128 --memory=128m --cpus=0.5</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Config Name="Web-Port" Target="8080" Default="8080" Mode="tcp" Description="Port der Webseite" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="Konsole" Target="net.unraid.docker.shell" Default="sh" Mode="" Description="Shell fuer die Konsole (fest, ueberschreibt das Image-Label)" Type="Label" Display="always-hide" Required="true" Mask="false">sh</Config>
+  <Config Name="Tailscale-WebUI aus" Target="net.unraid.docker.tailscale.webui" Default="" Mode="" Description="Leer, ueberschreibt ein Image-Label" Type="Label" Display="always-hide" Required="false" Mask="false"></Config>
+  <Config Name="Tailscale-Hostname aus" Target="net.unraid.docker.tailscale.hostname" Default="" Mode="" Description="Leer, ueberschreibt ein Image-Label" Type="Label" Display="always-hide" Required="false" Mask="false"></Config>
+</Container>

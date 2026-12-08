@@ -98,6 +98,8 @@ $attacks = [
     'attack-label-display-advanced.xml' => 'Label-Display',
     'attack-label-mode.xml' => 'Label-Mode muss leer sein',
     'attack-label-mask.xml' => 'Label-Mask muss false sein',
+    'attack-label-required-true.xml' => 'Label-Required muss false sein',
+    'attack-label-required-missing.xml' => 'Label-Required muss false sein',
     // K2: höchstens ein Path, exakt /mnt/user/appdata/claude-<name>
     'attack-path-subdir.xml' => 'Pfad nicht erlaubt (Wert)',
     'attack-path-nested.xml' => 'Höchstens ein Path',

@@ -248,6 +248,10 @@ function validate_config(SimpleXMLElement $c, string $name, array &$state): void
             if (($a['Mask'] ?? 'false') !== 'false') {
                 reject('Label-Mask muss false sein');
             }
+            // Ein Pflicht-Label mit leerem Wert würde in Unraid das Apply blockieren.
+            if (($a['Required'] ?? '') !== 'false') {
+                reject('Label-Required muss false sein');
+            }
             break;
         default:
             reject('Config-Typ nicht erlaubt: ' . safe($type));
