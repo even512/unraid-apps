@@ -1,13 +1,17 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>claude-test</Name>
-  <Repository>even512/test</Repository>
+  <Repository>even512/test@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef</Repository>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <Overview>Minimal.</Overview>
   <WebUI>http://[IP]:[PORT:9000]</WebUI>
+  <ExtraParams>--security-opt=no-new-privileges --cap-drop=ALL --pids-limit=1 --memory=16m --cpus=0.1</ExtraParams>
   <Icon>https://raw.githubusercontent.com/even512/unraid-apps/main/icons/test.png</Icon>
   <Config Name="Port" Target="80" Default="" Mode="udp" Description="" Type="Port">9000</Config>
-  <Config Name="Pfad" Target="/etc/app/" Default="/mnt/user/appdata/claude-test/" Mode="ro" Description="" Type="Path" Display="always">/mnt/user/appdata/claude-test/</Config>
+  <Config Name="Pfad" Target="/etc/app/" Default="/mnt/user/appdata/claude-test" Mode="ro" Description="" Type="Path" Display="always">/mnt/user/appdata/claude-test</Config>
   <Config Name="TOKEN" Target="TOKEN" Default="" Mode="" Description="" Type="Variable" Mask="true"/>
+  <Config Target="net.unraid.docker.shell" Default="bash" Type="Label" Display="always">bash</Config>
+  <Config Target="net.unraid.docker.tailscale.webui" Type="Label" Display="always"/>
+  <Config Target="net.unraid.docker.tailscale.hostname" Type="Label" Display="always"/>
 </Container>

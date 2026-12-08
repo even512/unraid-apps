@@ -5,6 +5,7 @@ name: Templates prüfen
 # (Die eigentliche Sicherheitsgrenze ist die Prüfung im Sync-Skript auf Unraid.)
 on:
   push:
+    branches: [ main ]
   pull_request:
   workflow_call:
 
@@ -16,10 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Quellen auschecken
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: PHP einrichten
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0 (v2)
         with:
           php-version: '8.3'
 
@@ -32,8 +33,10 @@ jobs:
           php -l tests/run.php
           bash -n unraid/sync-templates.sh
           bash -n tests/sync-test.sh
+          bash -n tests/dockerfile-test.sh
           bash -n tools/embed-validator.sh
-          shellcheck unraid/sync-templates.sh tests/sync-test.sh tools/embed-validator.sh
+          bash -n tools/check-dockerfiles.sh
+          shellcheck unraid/sync-templates.sh tests/sync-test.sh tests/dockerfile-test.sh tools/embed-validator.sh tools/check-dockerfiles.sh
 
       - name: Eingebetteten Prüfer auf Gleichheit prüfen
         run: bash tools/embed-validator.sh --check
@@ -51,6 +54,11 @@ jobs:
       - name: Sync-Skript-Test
         run: bash tests/sync-test.sh
 
+      - name: Dockerfile-Regeln (Digest-Pin, kein ADD-URL, kein curl|sh) samt Test
+        run: |
+          bash tests/dockerfile-test.sh
+          bash tools/check-dockerfiles.sh
+
       - name: Alle Templates validieren und index.txt abgleichen
         run: |
           status=0
@@ -64,6 +72,11 @@ jobs:
           done
           while IFS= read -r n; do
             case "$n" in '' | '#'*) continue ;; esac
+            if ! [[ "$n" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]]; then
+              echo "index.txt: ungültiger Name" >&2
+              status=1
+              continue
+            fi
             if [ ! -f "templates/$n.xml" ]; then
               echo "index.txt nennt $n, aber templates/$n.xml fehlt" >&2
               status=1

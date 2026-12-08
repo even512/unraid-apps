@@ -14,10 +14,13 @@
   <WebUI/>
   <TemplateURL/>
   <Icon>https://raw.githubusercontent.com/even512/unraid-apps/main/icons/test.png</Icon>
-  <ExtraParams/>
+  <ExtraParams>--security-opt=no-new-privileges --cap-drop=ALL --pids-limit=256 --memory=256m --cpus=1</ExtraParams>
   <PostArgs/>
   <CPUset/>
   <Config Name="Web-Port" Target="8080" Default="8080" Mode="tcp" Description="Port" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
-  <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/claude-test" Mode="rw" Description="Daten" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/claude-test/config</Config>
+  <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/claude-test" Mode="rw" Description="Daten" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/claude-test</Config>
   <Config Name="GREETING" Target="GREETING" Default="" Mode="" Description="Begruessung" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Konsole" Target="net.unraid.docker.shell" Default="sh" Mode="" Description="Shell fuer die Konsole" Type="Label" Display="always-hide" Required="false" Mask="false">sh</Config>
+  <Config Name="Tailscale-WebUI aus" Target="net.unraid.docker.tailscale.webui" Default="" Mode="" Description="Leer, ueberschreibt Image-Label" Type="Label" Display="always-hide" Required="false" Mask="false"></Config>
+  <Config Name="Tailscale-Hostname aus" Target="net.unraid.docker.tailscale.hostname" Default="" Mode="" Description="Leer, ueberschreibt Image-Label" Type="Label" Display="always-hide" Required="false" Mask="false"></Config>
 </Container>

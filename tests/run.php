@@ -4,6 +4,8 @@
 // Aufruf: php tests/run.php   (Exit 0 = alles grün)
 declare(strict_types=1);
 
+// Nur die Funktionen laden, den CLI-Einstieg nicht ausführen.
+const VALIDATOR_LIBRARY_ONLY = true;
 require __DIR__ . '/../unraid/validate-template.php';
 
 $fixtures = __DIR__ . '/fixtures';
@@ -20,7 +22,7 @@ $attacks = [
     'attack-privileged.xml' => 'Privileged muss false sein',
     'attack-missing-privileged.xml' => 'Pflichtelement Privileged',
     'attack-duplicate-privileged.xml' => 'mehrfach vorhanden',
-    'attack-extraparams.xml' => 'ExtraParams muss leer sein',
+    'attack-extraparams.xml' => 'ExtraParams nicht erlaubt',
     'attack-postargs.xml' => 'PostArgs muss leer sein',
     'attack-shell.xml' => 'Shell muss leer sein',
     'attack-network-host.xml' => 'Network muss bridge sein',
@@ -83,6 +85,56 @@ $attacks = [
     'attack-hostport-default-low.xml' => 'Port nicht erlaubt (Host-Port Default)',
     'attack-encoding.xml' => 'Kodierung nicht erlaubt',
     'attack-malformed.xml' => 'XML nicht lesbar',
+    // K1: Pflicht-Overrides für Labels, die dockerMan aus dem Image liest
+    'attack-label-shell-missing.xml' => 'Pflicht-Label fehlt: net.unraid.docker.shell',
+    'attack-label-shell-value.xml' => 'Label-Wert nicht erlaubt',
+    'attack-label-shell-zsh.xml' => 'Label-Wert nicht erlaubt',
+    'attack-label-shell-default-diff.xml' => 'Label-Wert nicht erlaubt',
+    'attack-label-shell-duplicate.xml' => 'Label mehrfach vorhanden',
+    'attack-label-other.xml' => 'Label nicht erlaubt',
+    'attack-label-ts-webui-missing.xml' => 'Pflicht-Label fehlt: net.unraid.docker.tailscale.webui',
+    'attack-label-ts-hostname-missing.xml' => 'Pflicht-Label fehlt: net.unraid.docker.tailscale.hostname',
+    'attack-label-ts-webui-value.xml' => 'Label-Wert nicht erlaubt',
+    'attack-label-display-advanced.xml' => 'Label-Display',
+    'attack-label-mode.xml' => 'Label-Mode muss leer sein',
+    'attack-label-mask.xml' => 'Label-Mask muss false sein',
+    // K2: höchstens ein Path, exakt /mnt/user/appdata/claude-<name>
+    'attack-path-subdir.xml' => 'Pfad nicht erlaubt (Wert)',
+    'attack-path-nested.xml' => 'Höchstens ein Path',
+    'attack-path-trailing-slash.xml' => 'Pfad nicht erlaubt (Wert)',
+    'attack-path-default-differs.xml' => 'Pfad nicht erlaubt (Default)',
+    // H1: ExtraParams nur als feste Härtungszeile
+    'attack-extraparams-empty.xml' => 'ExtraParams nicht erlaubt',
+    'attack-extraparams-missing.xml' => 'Pflichtelement ExtraParams',
+    'attack-extraparams-appended.xml' => 'ExtraParams nicht erlaubt',
+    'attack-extraparams-injection.xml' => 'ExtraParams nicht erlaubt',
+    'attack-extraparams-order.xml' => 'ExtraParams nicht erlaubt',
+    'attack-extraparams-double-space.xml' => 'ExtraParams nicht erlaubt',
+    'attack-extraparams-newline.xml' => 'ExtraParams nicht erlaubt',
+    'attack-extraparams-quote.xml' => 'ExtraParams nicht erlaubt',
+    'attack-extraparams-pids-high.xml' => '--pids-limit muss',
+    'attack-extraparams-memory-low.xml' => '--memory muss',
+    'attack-extraparams-memory-high.xml' => '--memory muss',
+    'attack-extraparams-cpus-high.xml' => '--cpus muss',
+    'attack-extraparams-cpus-zero.xml' => '--cpus muss',
+    'attack-extraparams-cpus-two-decimals.xml' => 'ExtraParams nicht erlaubt',
+    'attack-extraparams-cap-sysadmin.xml' => '--cap-add nicht erlaubt',
+    'attack-extraparams-cap-duplicate.xml' => '--cap-add doppelt',
+    'attack-extraparams-readonly-first.xml' => 'ExtraParams nicht erlaubt',
+    'attack-extraparams-no-cap-drop.xml' => 'ExtraParams nicht erlaubt',
+    // H2: Repository/Registry exakt
+    'attack-repo-other-name.xml' => 'Repository nicht erlaubt',
+    'attack-repo-no-tag.xml' => 'Repository nicht erlaubt',
+    'attack-repo-uppercase-tag.xml' => 'Repository nicht erlaubt',
+    'attack-repo-short-digest.xml' => 'Repository nicht erlaubt',
+    'attack-repo-tag-and-digest.xml' => 'Repository nicht erlaubt',
+    'attack-registry-other.xml' => 'Registry nicht erlaubt',
+    'attack-registry-empty.xml' => 'Registry nicht erlaubt',
+    // H3: weitere gesperrte Variablen, kein -hide bei Port/Variable
+    'attack-env-nvidia.xml' => 'Variable nicht erlaubt',
+    'attack-env-docker-other.xml' => 'Variable nicht erlaubt',
+    'attack-port-display-hide.xml' => 'Port-Display nicht erlaubt',
+    'attack-variable-display-hide.xml' => 'Variable-Display nicht erlaubt',
 ];
 
 $failures = 0;
@@ -139,9 +191,34 @@ check(strpos((string)run_case('', 'test'), 'leer') !== false, 'abgelehnt: leere 
 check(strpos((string)run_case(str_replace('Testdienst', "Test\0dienst", (string)$base), 'test'), 'NUL') !== false, 'abgelehnt: NUL-Byte');
 check(strpos((string)run_case(str_replace('Testdienst', "Test\xC3\x28dienst", (string)$base), 'test'), 'UTF-8') !== false, 'abgelehnt: ungültiges UTF-8');
 check(strpos((string)run_case(str_replace('Testdienst', "Test\x07dienst", (string)$base), 'test'), 'Steuerzeichen') !== false, 'abgelehnt: Steuerzeichen');
-foreach (['', 'A', 'a b', '../x', 'a/b', str_repeat('a', 41), "a\n"] as $badName) {
+foreach (['', 'A', 'a b', '../x', 'a/b', str_repeat('a', 41), "a\n", '-a', '-', 'a_b', 'a.b'] as $badName) {
     check(strpos((string)run_case((string)$base, $badName), 'Dienstname') !== false, 'abgelehnt: Dienstname ' . json_encode($badName));
 }
+// H4: gültige Grenzfälle des Namens-Regex
+check(preg_match(NAME_RE, str_repeat('a', 40)) === 1 && preg_match(NAME_RE, '0-a-') === 1, 'Dienstname: 40 Zeichen und Ziffer vorn erlaubt');
+
+// H5: Element-/Attributnamen in Meldungen nur über safe() (kein Nicht-ASCII).
+$odd = "X\u{e9}\u{4e2d}";
+$h5 = [
+    'Unterelemente' => "<$odd><a/></$odd>",
+    'Zeichen nicht erlaubt' => "<$odd>a&lt;b</$odd>",
+    'Attribut an Element' => "<$odd a=\"1\">x</$odd>",
+];
+foreach ($h5 as $expect => $inject) {
+    $msg = (string)run_case(str_replace('<Overview>', $inject . '<Overview>', (string)$base), 'test');
+    check(strpos($msg, $expect) !== false && strpos($msg, 'X?') !== false
+        && strpos($msg, "\u{e9}") === false && strpos($msg, "\u{4e2d}") === false,
+        "Meldung maskiert Tag-Namen ($expect)", var_export($msg, true));
+}
+
+// S1: CLI-Einstieg gibt bei Erfolg genau "OK" aus, bei Ablehnung nichts auf stdout.
+$php = escapeshellarg(PHP_BINARY);
+$validator = escapeshellarg(__DIR__ . '/../unraid/validate-template.php');
+$okOut = shell_exec("$php $validator " . escapeshellarg("$fixtures/valid-full.xml") . ' test 2>/dev/null');
+check($okOut === "OK\n", 'CLI: gültig gibt genau OK aus', var_export($okOut, true));
+$badOut = shell_exec("$php $validator " . escapeshellarg("$fixtures/attack-privileged.xml") . ' test 2>/dev/null');
+check($badOut === null || $badOut === '' || $badOut === false, 'CLI: abgelehnt gibt nichts auf stdout aus', var_export($badOut, true));
+
 // Dienstname in Pfad: ein anderer Dienstname darf die Pfade von "test" nicht nutzen.
 check(run_case((string)$base, 'other') !== null, 'abgelehnt: Template eines anderen Dienstes');
 

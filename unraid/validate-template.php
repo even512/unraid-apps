@@ -1,6 +1,9 @@
 <?php
 // Template-Prüfer für unraid-apps (Allowlist-Logik, alles Unbekannte wird abgelehnt).
-// CLI: php validate-template.php <datei.xml> <name>   -> Exit 0 = ok, 1 = abgelehnt (Grund auf stderr)
+// CLI: php validate-template.php <datei.xml> <name>
+//   -> Exit 0 und genau "OK" auf stdout = ok; sonst abgelehnt (Grund auf stderr).
+//   Der Aufrufer darf NUR Exit 0 UND stdout == "OK" als bestanden werten (fail-closed).
+//   Tests binden die Datei per require ein und definieren vorher VALIDATOR_LIBRARY_ONLY.
 // Diese Datei wird von CI und Tests genutzt UND per tools/embed-validator.sh in
 // unraid/sync-templates.sh eingebettet. Änderungen nur hier, danach Einbettung neu erzeugen.
 declare(strict_types=1);
@@ -11,6 +14,18 @@ const APPDATA_ROOT = '/mnt/user/appdata/claude-';
 const RAW_ICON_BASE = 'https://raw.githubusercontent.com/even512/unraid-apps/main/icons/';
 const MIN_HOST_PORT = 1024;
 const MAX_TEMPLATE_BYTES = 65536;
+const NAME_RE = '/\A[a-z0-9][a-z0-9-]{0,39}\z/';
+const TAG_RE = '[a-z0-9][a-z0-9._-]{0,63}';
+// Labels, die dockerMan aus dem Container liest (vom Image geerbt) und ohne sicheres Escaping in
+// die Oberfläche schreibt bzw. die Funktionen einschalten. Jedes Template MUSS sie per Type="Label"
+// überschreiben (dockerMan macht daraus -l, Container-Label schlägt Image-Label).
+// Wert => erlaubte Werte (Wert und Default müssen identisch sein).
+const REQUIRED_LABELS = [
+    'net.unraid.docker.shell' => ['sh', 'bash'],
+    'net.unraid.docker.tailscale.webui' => [''],
+    'net.unraid.docker.tailscale.hostname' => [''],
+];
+const ALLOWED_CAP_ADD = ['CHOWN', 'SETUID', 'SETGID', 'DAC_OVERRIDE', 'FOWNER', 'NET_BIND_SERVICE', 'KILL'];
 
 final class TemplateRejected extends Exception
 {
@@ -41,14 +56,14 @@ function check_text(string $label, string $v): void
 function check_empty(string $tag, string $v): void
 {
     if (trim($v) !== '') {
-        reject("$tag muss leer sein");
+        reject(safe($tag) . ' muss leer sein');
     }
 }
 
 function check_url(string $tag, string $v, string $pattern): void
 {
     if (preg_match($pattern, $v) !== 1 || strpos($v, '..') !== false) {
-        reject("$tag nicht erlaubt: " . safe($v));
+        reject(safe($tag) . ' nicht erlaubt: ' . safe($v));
     }
 }
 
@@ -73,16 +88,14 @@ function check_container_path(string $t): void
     }
 }
 
+/**
+ * Host-Pfad muss EXAKT /mnt/user/appdata/claude-<name> sein (kein Unterordner, kein Schrägstrich am Ende).
+ * Grund: zwei verschachtelte Mounts (a und a/b) erlauben per Symlink im Container einen Host-Mount.
+ */
 function check_appdata(string $label, string $v, string $name): void
 {
-    $re = '~\A' . preg_quote(APPDATA_ROOT . $name, '~') . '(/[A-Za-z0-9._-]+)*/?\z~';
-    if (preg_match($re, $v) !== 1) {
-        reject("Pfad nicht erlaubt ($label): " . safe($v));
-    }
-    foreach (explode('/', $v) as $seg) {
-        if ($seg === '..' || $seg === '.') {
-            reject("Pfad nicht erlaubt ($label): " . safe($v));
-        }
+    if ($v !== APPDATA_ROOT . $name) {
+        reject("Pfad nicht erlaubt ($label): " . safe($v) . ' (nur exakt ' . APPDATA_ROOT . $name . ')');
     }
 }
 
@@ -96,7 +109,47 @@ function check_port(string $label, string $v, bool $allowEmpty, int $min = 1): v
     }
 }
 
-function validate_config(SimpleXMLElement $c, string $name): void
+/**
+ * ExtraParams landet ungeescaped im docker-create-Befehl (Helpers.php xmlToCommand).
+ * Pflicht ist daher genau eine Härtungszeile in fester Form:
+ *   --security-opt=no-new-privileges --cap-drop=ALL --pids-limit=<1-4096> --memory=<16-16384>m
+ *   --cpus=<0.1-8, max. 1 Nachkomma> [--cap-add=<Allowlist> ...] [--read-only]
+ */
+function check_extra_params(string $v): void
+{
+    $re = '/\A--security-opt=no-new-privileges --cap-drop=ALL'
+        . ' --pids-limit=([1-9][0-9]{0,3}) --memory=([1-9][0-9]{1,4})m --cpus=([0-9](?:\.[0-9])?)'
+        . '((?: --cap-add=[A-Z_]{1,20})*)( --read-only)?\z/';
+    $msg = 'ExtraParams nicht erlaubt (Pflicht: Härtungszeile --security-opt=no-new-privileges --cap-drop=ALL --pids-limit=N --memory=Nm --cpus=N [--cap-add=...] [--read-only])';
+    if (preg_match($re, $v, $m) !== 1) {
+        reject($msg);
+    }
+    $pids = (int)$m[1];
+    $mem = (int)$m[2];
+    if ($pids < 1 || $pids > 4096) {
+        reject('ExtraParams: --pids-limit muss 1 bis 4096 sein');
+    }
+    if ($mem < 16 || $mem > 16384) {
+        reject('ExtraParams: --memory muss 16m bis 16384m sein');
+    }
+    if (preg_match('/\A(?:0\.[1-9]|[1-7](?:\.[0-9])?|8(?:\.0)?)\z/', $m[3]) !== 1) {
+        reject('ExtraParams: --cpus muss 0.1 bis 8 sein');
+    }
+    $caps = $m[4] === '' ? [] : explode(' --cap-add=', substr($m[4], strlen(' --cap-add=')));
+    if (count($caps) !== count(array_unique($caps))) {
+        reject('ExtraParams: --cap-add doppelt');
+    }
+    foreach ($caps as $cap) {
+        if (!in_array($cap, ALLOWED_CAP_ADD, true)) {
+            reject('ExtraParams: --cap-add nicht erlaubt: ' . safe($cap));
+        }
+    }
+}
+
+/**
+ * @param array{paths:int, labels:array<string,bool>} $state
+ */
+function validate_config(SimpleXMLElement $c, string $name, array &$state): void
 {
     $allowed = ['Name', 'Target', 'Default', 'Mode', 'Description', 'Type', 'Display', 'Required', 'Mask'];
     $a = [];
@@ -115,6 +168,7 @@ function validate_config(SimpleXMLElement $c, string $name): void
     $target = $a['Target'] ?? '';
     $default = $a['Default'] ?? '';
     $mode = $a['Mode'] ?? '';
+    $display = $a['Display'] ?? '';
 
     if (isset($a['Required']) && !in_array($a['Required'], ['true', 'false'], true)) {
         reject('Config-Attribut Required nicht erlaubt');
@@ -122,13 +176,17 @@ function validate_config(SimpleXMLElement $c, string $name): void
     if (isset($a['Mask']) && !in_array($a['Mask'], ['true', 'false'], true)) {
         reject('Config-Attribut Mask nicht erlaubt');
     }
-    if (isset($a['Display']) && !in_array($a['Display'], ['always', 'always-hide', 'advanced', 'advanced-hide'], true)) {
+    if (isset($a['Display']) && !in_array($display, ['always', 'always-hide', 'advanced', 'advanced-hide'], true)) {
         reject('Config-Attribut Display nicht erlaubt');
     }
 
     switch ($type) {
         case 'Path':
-            if (($a['Display'] ?? '') !== 'always') {
+            $state['paths']++;
+            if ($state['paths'] > 1) {
+                reject('Höchstens ein Path pro Template erlaubt');
+            }
+            if ($display !== 'always') {
                 reject('Path-Display muss always sein');
             }
             check_appdata('Wert', $value, $name);
@@ -139,6 +197,9 @@ function validate_config(SimpleXMLElement $c, string $name): void
             check_container_path($target);
             break;
         case 'Port':
+            if (in_array($display, ['always-hide', 'advanced-hide'], true)) {
+                reject('Port-Display nicht erlaubt (kein -hide)');
+            }
             check_port('Target', $target, false);
             check_port('Host-Port Wert', $value, false, MIN_HOST_PORT);
             check_port('Host-Port Default', $default, true, MIN_HOST_PORT);
@@ -147,18 +208,45 @@ function validate_config(SimpleXMLElement $c, string $name): void
             }
             break;
         case 'Variable':
+            if (in_array($display, ['always-hide', 'advanced-hide'], true)) {
+                reject('Variable-Display nicht erlaubt (kein -hide)');
+            }
             if (preg_match('/\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/', $target) !== 1) {
                 reject('Variable nicht erlaubt: ' . safe($target));
             }
             $up = strtoupper($target);
-            if ($up === 'DOCKER_HOST' || strpos($up, 'LD_') === 0) {
-                reject('Variable nicht erlaubt: ' . safe($target));
+            foreach (['DOCKER_', 'LD_', 'NVIDIA_'] as $bad) {
+                if (strpos($up, $bad) === 0) {
+                    reject('Variable nicht erlaubt: ' . safe($target));
+                }
             }
             if ($mode !== '') {
                 reject('Variable-Mode muss leer sein');
             }
             if (($a['Mask'] ?? 'false') === 'true' && ($value !== '' || $default !== '')) {
                 reject('Geheimnis im Template (Mask=true mit Wert)');
+            }
+            break;
+        case 'Label':
+            // Nur die Pflicht-Overrides aus REQUIRED_LABELS, jeweils genau einmal und mit festem Wert.
+            if (!array_key_exists($target, REQUIRED_LABELS)) {
+                reject('Label nicht erlaubt: ' . safe($target));
+            }
+            if (isset($state['labels'][$target])) {
+                reject('Label mehrfach vorhanden: ' . safe($target));
+            }
+            $state['labels'][$target] = true;
+            if (!in_array($value, REQUIRED_LABELS[$target], true) || $default !== $value) {
+                reject('Label-Wert nicht erlaubt: ' . safe($target));
+            }
+            if (!in_array($display, ['always', 'always-hide'], true)) {
+                reject('Label-Display muss always oder always-hide sein');
+            }
+            if ($mode !== '') {
+                reject('Label-Mode muss leer sein');
+            }
+            if (($a['Mask'] ?? 'false') !== 'false') {
+                reject('Label-Mask muss false sein');
             }
             break;
         default:
@@ -168,7 +256,7 @@ function validate_config(SimpleXMLElement $c, string $name): void
 
 function validate_template(string $raw, string $name): void
 {
-    if (preg_match('/\A[a-z0-9-]{1,40}\z/', $name) !== 1) {
+    if (preg_match(NAME_RE, $name) !== 1) {
         reject('Ungültiger Dienstname');
     }
     $len = strlen($raw);
@@ -214,22 +302,24 @@ function validate_template(string $raw, string $name): void
         }
     }
 
-    $emptyOnly = ['ExtraParams', 'PostArgs', 'Shell', 'MyIP', 'CPUset', 'DateInstalled', 'TemplateURL'];
+    $emptyOnly = ['PostArgs', 'Shell', 'MyIP', 'CPUset', 'DateInstalled', 'TemplateURL'];
     $textOnly = ['Overview', 'Description', 'Category', 'Changes', 'Requires', 'Date'];
-    // Felder mit eigener strenger Regel (dürfen z. B. [ ] : enthalten); alles andere läuft durch check_text.
-    $ownRule = ['Repository', 'Registry', 'Support', 'Project', 'WebUI', 'Icon'];
+    // Felder mit eigener strenger Regel (dürfen z. B. [ ] : = enthalten); alles andere läuft durch check_text.
+    $ownRule = ['Repository', 'Registry', 'Support', 'Project', 'WebUI', 'Icon', 'ExtraParams'];
     $link = '~\Ahttps://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?\z~';
     $seen = [];
     $configs = 0;
+    $state = ['paths' => 0, 'labels' => []];
 
     foreach ($root->children() as $el) {
         $tag = $el->getName();
+        $stag = safe($tag);
         if ($el->count() > 0) {
-            reject("Element $tag enthält Unterelemente");
+            reject("Element $stag enthält Unterelemente");
         }
         $v = (string)$el;
         if (!in_array($tag, $ownRule, true) && !in_array($tag, $emptyOnly, true)) {
-            check_text($tag, $v);
+            check_text($stag, $v);
         }
 
         if ($tag === 'Config') {
@@ -237,14 +327,14 @@ function validate_template(string $raw, string $name): void
             if ($configs > 50) {
                 reject('zu viele Config-Einträge');
             }
-            validate_config($el, $name);
+            validate_config($el, $name, $state);
             continue;
         }
         foreach ($el->attributes() ?? [] as $k => $unused) {
-            reject("Attribut an Element $tag nicht erlaubt");
+            reject("Attribut an Element $stag nicht erlaubt");
         }
         if (isset($seen[$tag])) {
-            reject("Element $tag mehrfach vorhanden");
+            reject("Element $stag mehrfach vorhanden");
         }
         $seen[$tag] = true;
 
@@ -262,15 +352,20 @@ function validate_template(string $raw, string $name): void
                 }
                 break;
             case 'Repository':
-                $re = '~\A' . preg_quote(ALLOWED_IMAGE_PREFIX, '~') . '[a-z0-9][a-z0-9._-]*(:[A-Za-z0-9._-]{1,128})?\z~';
+                // Nur das eigene Image des Dienstes, immer mit Tag oder Digest.
+                $re = '~\A' . preg_quote(ALLOWED_IMAGE_PREFIX . $name, '~')
+                    . '(?::' . TAG_RE . '|@sha256:[0-9a-f]{64})\z~';
                 if (preg_match($re, $v) !== 1) {
                     reject('Repository nicht erlaubt: ' . safe($v));
                 }
                 break;
             case 'Registry':
-                if ($v !== '') {
-                    check_url('Registry', $v, '~\Ahttps://hub\.docker\.com/r/' . preg_quote(ALLOWED_IMAGE_PREFIX, '~') . '[A-Za-z0-9._/-]*\z~');
+                if ($v !== 'https://hub.docker.com/r/' . ALLOWED_IMAGE_PREFIX . $name) {
+                    reject('Registry nicht erlaubt: ' . safe($v));
                 }
+                break;
+            case 'ExtraParams':
+                check_extra_params($v);
                 break;
             case 'Network':
                 if ($v !== 'bridge') {
@@ -300,33 +395,51 @@ function validate_template(string $raw, string $name): void
                 }
                 break;
             default:
-                reject('Element nicht erlaubt: ' . safe($tag));
+                reject('Element nicht erlaubt: ' . $stag);
         }
     }
-    foreach (['Name', 'Repository', 'Network', 'Privileged', 'WebUI', 'Icon'] as $req) {
+    foreach (['Name', 'Repository', 'Network', 'Privileged', 'WebUI', 'Icon', 'ExtraParams'] as $req) {
         if (!isset($seen[$req])) {
             reject("Pflichtelement $req fehlt");
         }
     }
+    foreach (array_keys(REQUIRED_LABELS) as $label) {
+        if (!isset($state['labels'][$label])) {
+            reject("Pflicht-Label fehlt: $label (Config Type=Label, überschreibt das Image-Label)");
+        }
+    }
 }
 
-if (PHP_SAPI === 'cli' && isset($_SERVER['argv'][0]) && realpath($_SERVER['argv'][0]) === __FILE__) {
-    $argv = $_SERVER['argv'];
+/**
+ * CLI-Einstieg. Läuft IMMER, außer der Aufrufer hat VALIDATOR_LIBRARY_ONLY definiert (nur Tests).
+ * Dadurch kann die eingebettete Kopie im Sync-Skript nicht stumm ohne Prüfung enden.
+ * @param array<int,string> $argv
+ */
+function validator_main(array $argv): int
+{
+    if (PHP_SAPI !== 'cli') {
+        fwrite(STDERR, "Nur als CLI nutzbar\n");
+        return 2;
+    }
     if (count($argv) !== 3) {
         fwrite(STDERR, "Aufruf: php validate-template.php <datei.xml> <name>\n");
-        exit(2);
+        return 2;
     }
     $raw = is_file($argv[1]) && is_readable($argv[1]) ? file_get_contents($argv[1]) : false;
     if ($raw === false) {
-        fwrite(STDERR, "Abgelehnt ($argv[2]): Datei nicht lesbar\n");
-        exit(1);
+        fwrite(STDERR, 'Abgelehnt (' . safe($argv[2]) . "): Datei nicht lesbar\n");
+        return 1;
     }
     try {
         validate_template($raw, $argv[2]);
     } catch (TemplateRejected $e) {
         fwrite(STDERR, 'Abgelehnt (' . safe($argv[2]) . '): ' . $e->getMessage() . "\n");
-        exit(1);
+        return 1;
     }
     echo "OK\n";
-    exit(0);
+    return 0;
+}
+
+if (!defined('VALIDATOR_LIBRARY_ONLY')) {
+    exit(validator_main(array_values(array_map('strval', $_SERVER['argv'] ?? []))));
 }

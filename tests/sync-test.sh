@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2001,SC2012,SC2086
 # Test des Sync-Skripts mit lokalem Fake-Download (SYNC_SOURCE_DIR) und Wegwerf-Zielordner.
-# Braucht php (echter Prüfer). Aufruf: bash tests/sync-test.sh
+# Braucht php (echter Prüfer) und flock. Aufruf: bash tests/sync-test.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,6 +18,7 @@ assert() { # assert <Beschreibung> <Befehl...>
   local d="$1"; shift
   if "$@"; then ok "$d"; else bad "$d"; fi
 }
+show() { echo "$1" | sed 's/^/     | /'; }
 
 SRC="$T/src"
 DST="$T/dst"
@@ -36,24 +37,34 @@ sed -i 's|<Privileged>false</Privileged>|<Privileged>true</Privileged>|' "$SRC/t
 mkdir -p "$SRC/etc"
 cp "$SRC/templates/good.xml" "$SRC/etc/passwd.xml"
 cp "$SRC/templates/good.xml" "$SRC/templates/..xml"
+cp "$SRC/templates/good.xml" "$SRC/templates/-bad.xml"
 
-printf '%s\r\n' good other has-my linked evil '../etc/passwd' 'Bad_Name' 'a b' '..' '/abs' 'good;touch x' > "$SRC/templates/index.txt"
-printf '# Kommentar\n\nmissing\n' >> "$SRC/templates/index.txt"
+printf '%s\r\n' good other has-my linked evil '../etc/passwd' 'Bad_Name' 'a b' '..' '/abs' 'good;touch x' '-bad' > "$SRC/templates/index.txt"
+printf '\033[31mrot\033[0m\n# Kommentar\n\nmissing\n' >> "$SRC/templates/index.txt"
 
 # Vorhandene Dateien im Ziel.
 echo 'MEINE' > "$DST/my-foo.xml"
 echo 'FREMD' > "$DST/foreign.xml"
 echo 'MEINE2' > "$DST/my-claude-has-my.xml"
+echo 'MEINE3' > "$DST/my-claude-gone.xml"
 echo 'ALT' > "$DST/claude-good.xml"
 echo 'BEHALTEN' > "$DST/claude-evil.xml"
+echo 'ZURUECKGEZOGEN' > "$DST/claude-gone.xml"
+echo 'FREMDNAME' > "$DST/claude-Fremd_Name.xml"
+mkdir "$DST/claude-ordner.xml"
 echo 'AUSSEN' > "$T/outside.txt"
 ln -s "$T/outside.txt" "$DST/claude-linked.xml"
+# Reste abgebrochener Läufe: nur reguläre Dateien mit exaktem mktemp-Muster werden entfernt.
+echo 'REST' > "$DST/.claude-good.Ab12Cd"
+echo 'KEINREST' > "$DST/.claude-good.toolong7"
+echo 'AUSSEN2' > "$T/outside2.txt"
+ln -s "$T/outside2.txt" "$DST/.claude-sym.Zz99Yy"
 
 set +e
 LOG="$(SYNC_SOURCE_DIR="$SRC" TEMPLATES_DIR="$DST" bash "$SYNC" 2>&1)"
 RC=$?
 set -e
-echo "$LOG" | sed 's/^/     | /'
+show "$LOG"
 
 assert "Exit-Code 1 bei Ablehnungen" test "$RC" -eq 1
 assert "gültiges Template ersetzt alte Fassung" cmp -s "$SRC/templates/good.xml" "$DST/claude-good.xml"
@@ -67,13 +78,35 @@ assert "Symlink-Ziel wird nicht beschrieben" test "$(cat "$T/outside.txt")" = 'A
 assert "Ablehnung steht im Log" grep -q 'ABGELEHNT: evil' <<< "$LOG"
 assert "Ablehnungsgrund steht im Log" grep -q 'Privileged muss false sein' <<< "$LOG"
 assert "Pfad-Trick-Namen stehen als ungültig im Log" grep -q 'ungültiger Name' <<< "$LOG"
-assert "kein Temp-Rest im Ziel" test -z "$(find "$DST" -name '.claude-*' -o -name '*.tmp.*')"
-EXPECTED="claude-good.xml claude-evil.xml claude-linked.xml claude-other.xml foreign.xml my-claude-has-my.xml my-foo.xml"
+# S2: ungültige Namen nur gefiltert (a-z0-9-) und ohne Steuerzeichen im Log
+assert "S2: ungültiger Name gefiltert geloggt" grep -qF "(gefiltert): 'goodtouchx'" <<< "$LOG"
+assert "S2: Escape-Sequenz gefiltert geloggt" grep -qF "(gefiltert): '31mrot0m'" <<< "$LOG"
+assert "S2: kein Steuerzeichen im Log" test -z "$(printf '%s' "$LOG" | tr -d '\n' | LC_ALL=C tr -d '\040-\176\200-\377')"
+# H4: Name mit führendem Bindestrich ist ungültig
+assert "H4: Name '-bad' ungültig" grep -qF "(gefiltert): '-bad'" <<< "$LOG"
+assert "H4: kein claude--bad.xml" test ! -e "$DST/claude--bad.xml"
+# S6: Testschalter deutlich gemeldet
+assert "S6: SYNC_SOURCE_DIR gemeldet" grep -q 'WARNUNG TESTMODUS: SYNC_SOURCE_DIR' <<< "$LOG"
+assert "S6: TEMPLATES_DIR gemeldet" grep -q 'WARNUNG TESTMODUS: TEMPLATES_DIR' <<< "$LOG"
+# S5: Temp-Reste
+assert "S5: Temp-Rest mit mktemp-Muster entfernt" test ! -e "$DST/.claude-good.Ab12Cd"
+assert "S5: Datei außerhalb des Musters bleibt" test "$(cat "$DST/.claude-good.toolong7")" = 'KEINREST'
+assert "S5: Symlink mit Muster bleibt" test -L "$DST/.claude-sym.Zz99Yy"
+assert "S5: Symlink-Ziel unverändert" test "$(cat "$T/outside2.txt")" = 'AUSSEN2'
+# S7: zurückgezogene Templates
+assert "S7: claude-gone.xml (nicht mehr im Index) entfernt" test ! -e "$DST/claude-gone.xml"
+assert "S7: Entfernung steht im Log" grep -q 'entfernt: claude-gone.xml' <<< "$LOG"
+assert "S7: my-claude-gone.xml bleibt" test "$(cat "$DST/my-claude-gone.xml")" = 'MEINE3'
+assert "S7: claude-<ungültiger Name>.xml bleibt" test "$(cat "$DST/claude-Fremd_Name.xml")" = 'FREMDNAME'
+assert "S7: Ordner claude-ordner.xml bleibt" test -d "$DST/claude-ordner.xml"
+assert "S7: abgelehntes, aber gelistetes Template bleibt" test -e "$DST/claude-evil.xml"
+assert "kein neuer Temp-Rest im Ziel" test -z "$(find "$DST" -name '.claude-*' ! -name '.claude-good.toolong7' ! -name '.claude-sym.Zz99Yy')"
+EXPECTED="claude-good.xml claude-evil.xml claude-linked.xml claude-other.xml claude-Fremd_Name.xml claude-ordner.xml foreign.xml my-claude-has-my.xml my-claude-gone.xml my-foo.xml .claude-good.toolong7 .claude-sym.Zz99Yy"
 ACTUAL="$(ls -A "$DST" | sort | tr '\n' ' ')"
 WANT="$(printf '%s\n' $EXPECTED | sort | tr '\n' ' ')"
 assert "Zielordner enthält genau die erwarteten Dateien" test "$ACTUAL" = "$WANT"
 assert "nichts außerhalb des Zielordners angelegt" test "$(ls -A "$T" | sort | tr '
-' ' ')" = "dst outside.txt src "
+' ' ')" = "dst outside.txt outside2.txt src "
 
 # Zweiter Lauf: nichts ändert sich (idempotent).
 set +e
@@ -89,6 +122,72 @@ RC3=$?
 set -e
 assert "fehlende index.txt bricht mit Fehler ab" test "$RC3" -ne 0
 assert "Abbruch ändert nichts" test "$(cat "$DST/my-foo.xml")" = 'MEINE'
+assert "Abbruch entfernt keine Templates" test -e "$DST/claude-other.xml"
+
+# S1: Prüfer-Stub mit Exit 0 ohne Ausgabe (bzw. falscher Ausgabe) -> fail-closed, nichts geschrieben.
+for variant in leer falsch exit1; do
+  BIN="$T/stub-$variant"
+  mkdir -p "$BIN"
+  case "$variant" in
+    leer) printf '#!/bin/sh\nexit 0\n' > "$BIN/php" ;;
+    falsch) printf '#!/bin/sh\necho "OK, alles gut"\nexit 0\n' > "$BIN/php" ;;
+    exit1) printf '#!/bin/sh\necho OK\nexit 1\n' > "$BIN/php" ;;
+  esac
+  chmod +x "$BIN/php"
+  D1="$T/dst-$variant"
+  mkdir -p "$D1"
+  set +e
+  LOG4="$(PATH="$BIN:$PATH" SYNC_SOURCE_DIR="$SRC" TEMPLATES_DIR="$D1" bash "$SYNC" 2>&1)"
+  RC4=$?
+  set -e
+  assert "S1 ($variant): Exit-Code 1" test "$RC4" -eq 1
+  assert "S1 ($variant): kein Template geschrieben" test -z "$(ls -A "$D1")"
+  assert "S1 ($variant): Ablehnung im Log" grep -q 'ABGELEHNT: good' <<< "$LOG4"
+done
+
+# S3: curl-Aufruf (Fake-curl protokolliert die Argumente und scheitert).
+CBIN="$T/fake-curl"
+mkdir -p "$CBIN"
+cat > "$CBIN/curl" <<CURLEOF
+#!/bin/sh
+for a in "\$@"; do printf '%s\n' "\$a"; done > "$T/curl-args"
+exit 22
+CURLEOF
+chmod +x "$CBIN/curl"
+mkdir -p "$T/dst-curl"
+set +e
+env -u SYNC_SOURCE_DIR PATH="$CBIN:$PATH" TEMPLATES_DIR="$T/dst-curl" bash "$SYNC" >/dev/null 2>&1
+RC5=$?
+set -e
+assert "S3: ohne Download Abbruch" test "$RC5" -ne 0
+assert "S3: -q ist erstes curl-Argument" test "$(head -n 1 "$T/curl-args" 2>/dev/null)" = '-q'
+assert "S3: Wert von --noproxy ist *" test "$(grep -A1 -xF -- '--noproxy' "$T/curl-args" | tail -n 1)" = '*'
+assert "S3: nur https erlaubt" grep -qxF -- '=https' "$T/curl-args"
+
+# S4: Sperre - läuft schon ein Sync, bricht der zweite ab und ändert nichts.
+mkdir -p "$T/dst-lock"
+exec 8>>/tmp/claude-sync.lock
+flock -n 8
+set +e
+LOG6="$(SYNC_SOURCE_DIR="$SRC" TEMPLATES_DIR="$T/dst-lock" bash "$SYNC" 2>&1)"
+RC6=$?
+set -e
+flock -u 8
+exec 8>&-
+assert "S4: zweiter Lauf bricht ab" test "$RC6" -eq 1
+assert "S4: Meldung 'läuft bereits'" grep -q 'läuft bereits' <<< "$LOG6"
+assert "S4: gesperrter Lauf schreibt nichts" test -z "$(ls -A "$T/dst-lock")"
+
+# S4: Gesamt-Deadline (Testschalter darf nur verkürzen).
+mkdir -p "$T/dst-deadline"
+set +e
+LOG7="$(SYNC_DEADLINE_SECONDS=0 SYNC_SOURCE_DIR="$SRC" TEMPLATES_DIR="$T/dst-deadline" bash "$SYNC" 2>&1)"
+RC7=$?
+set -e
+assert "S4: abgelaufene Deadline bricht ab" test "$RC7" -eq 1
+assert "S4: Meldung Zeitlimit" grep -q 'Zeitlimit' <<< "$LOG7"
+assert "S4/S6: Deadline-Testschalter gemeldet" grep -q 'WARNUNG TESTMODUS: SYNC_DEADLINE_SECONDS' <<< "$LOG7"
+assert "S4: nach Deadline nichts geschrieben" test -z "$(ls -A "$T/dst-deadline")"
 
 echo
 echo "$pass bestanden, $fail fehlgeschlagen"

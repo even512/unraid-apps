@@ -1,5 +1,10 @@
 # unraid-apps
 
+> **Wichtig, Prüfer geändert (Dezember 2026): Skript in User Scripts neu einfügen!**
+> Der eingebettete Prüfer in `unraid/sync-templates.sh` ist deutlich strenger geworden (Pflicht-Härtungszeile,
+> nur noch ein Path, Pflicht-Labels, Repository mit Tag/Digest). Kopiere den kompletten aktuellen Inhalt von
+> `unraid/sync-templates.sh` in dein User Script (Schritt 4 unten). Bis dahin prüft Unraid noch nach den alten Regeln.
+
 Claude baut Docker-Dienste fertig und liefert sie aus. Auf Unraid erscheinen sie als normale
 Container im Docker-Tab, und du klickst nur noch „Apply“. Claude hat dafür **keinen** Zugriff auf Unraid,
 nur auf dieses Repo.
@@ -10,23 +15,42 @@ nur auf dieses Repo.
 3. Unraid: Plugin **User Scripts** installieren (falls nicht vorhanden).
 4. Neues Skript anlegen, den kompletten Inhalt von `unraid/sync-templates.sh` einfügen.
 5. Zeitplan **stündlich** wählen, einmal „Run Script“ klicken und das Log lesen.
-6. Optional: „Auto Update Applications“ für Image-Updates ohne Klick.
 
-Das Skript danach nie wieder ändern: Es ist die Sicherheitsgrenze und prüft jedes Template selbst.
+Das Skript ist die Sicherheitsgrenze und prüft jedes Template selbst. Es läuft nie doppelt (Sperre
+`/tmp/claude-sync.lock`) und bricht nach spätestens 10 Minuten ab.
 Ändert sich der Prüfer (`unraid/validate-template.php`), musst du das Skript in User Scripts neu einfügen, sonst gilt dort noch die alte Prüfung.
+Steht im Log `WARNUNG TESTMODUS`, ist ein Testschalter gesetzt. Auf Unraid darf das nie vorkommen.
 
 ## Neuen Dienst anlegen
-- `apps/<name>/` mit `Dockerfile` und Code. Push auf `main` baut `even512/<name>:latest` und `:sha-<kurz>`.
+- `apps/<name>/` mit `Dockerfile` (jedes `FROM` mit `@sha256:`-Digest, kein `ADD http…`, kein `curl|sh`),
+  `.dockerignore` und Code. Push auf `main` baut `even512/<name>:latest` und `:sha-<kurz>`.
 - `templates/<name>.xml` anlegen (Vorlage: `templates/hello.xml`, `<Name>` muss `claude-<name>` sein) und `<name>` in `templates/index.txt` eintragen.
 - Auf Unraid: *Add Container* → `claude-<name>` wählen → Secrets eintragen → *Apply*.
   Bereits angelegte Container (`my-*.xml`) werden vom Sync nie überschrieben.
+- Dienst zurückziehen: Namen aus `templates/index.txt` streichen. Der Sync löscht dann `claude-<name>.xml`
+  (nie `my-*.xml`; ein schon angelegter Container läuft unverändert weiter).
 
 ## Was Templates dürfen (Allowlist)
-Image nur `even512/…`, Netzwerk `bridge`, nicht privilegiert, keine Extra-Parameter, nur Config-Typen
-Path/Port/Variable, Pfade nur unter `/mnt/user/appdata/claude-<name>` (nie Tims echte Appdata-Ordner), Host-Ports ab 1024, WebUI und Icon (`icons/<name>.png`) Pflicht mit festem Muster, `TemplateURL` leer, Texte nur Buchstaben/Ziffern/Leerzeichen und `.,:;!?()/+_-`,
-keine Variablen `DOCKER_HOST`/`LD_*`, keine Geheimnisse im Template. Alles andere lehnt der Prüfer ab.
+- Name `claude-<name>`, `<name>` nach `^[a-z0-9][a-z0-9-]{0,39}$`.
+- Repository exakt `even512/<name>:<tag>` oder `even512/<name>@sha256:<64 hex>`; Registry (falls angegeben) exakt `https://hub.docker.com/r/even512/<name>`.
+- Netzwerk `bridge`, `Privileged` `false`, `PostArgs`/`Shell`/`MyIP`/`CPUset`/`TemplateURL` leer.
+- **Härtungszeile** in `ExtraParams` (Pflicht, genau diese Form, einzelne Leerzeichen, feste Reihenfolge):
+  `--security-opt=no-new-privileges --cap-drop=ALL --pids-limit=<1-4096> --memory=<16-16384>m --cpus=<0.1-8>`,
+  danach optional `--cap-add=` mit `CHOWN|SETUID|SETGID|DAC_OVERRIDE|FOWNER|NET_BIND_SERVICE|KILL` und optional `--read-only`.
+- **Höchstens ein Path**, Wert und Default exakt `/mnt/user/appdata/claude-<name>` (keine Unterordner), Display `always`.
+- Ports: Host-Port ab 1024; Variablen: nicht `DOCKER_*`, `LD_*`, `NVIDIA_*`, keine Geheimnisse; Display bei beiden nicht `*-hide`.
+- **Pflicht-Labels** (Config `Type="Label"`, überschreiben Labels aus dem Image, die dockerMan ungeschützt anzeigt):
+  `net.unraid.docker.shell` = `sh` oder `bash`, `net.unraid.docker.tailscale.webui` = leer,
+  `net.unraid.docker.tailscale.hostname` = leer. Andere Labels sind verboten.
+- WebUI `http://[IP]:[PORT:n]/…` und Icon `icons/<name>.png` Pflicht; Texte nur Buchstaben/Ziffern/Leerzeichen und `.,:;!?()/+_-`.
+
+Alles andere lehnt der Prüfer ab.
+
+## Updates
+Siehe unten (Entscheidung steht noch aus).
 
 ## Entwickeln
-- Prüfer: `unraid/validate-template.php` (`php unraid/validate-template.php <datei.xml> <name>`).
+- Prüfer: `unraid/validate-template.php` (`php unraid/validate-template.php <datei.xml> <name>`, gibt bei Erfolg genau `OK` aus).
   Nach Änderung die Einbettung erneuern: `bash tools/embed-validator.sh --write`.
-- Tests: `php tests/run.php` und `bash tests/sync-test.sh` (laufen in GitHub Actions, Workflow „Templates prüfen“).
+- Tests: `php tests/run.php`, `bash tests/sync-test.sh`, `bash tests/dockerfile-test.sh` (laufen in GitHub Actions, Workflow „Templates prüfen“).
+- GitHub Actions sind auf Commit-SHAs gepinnt; Dependabot meldet wöchentlich Updates für Actions und Basis-Images.
