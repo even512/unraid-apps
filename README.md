@@ -17,7 +17,7 @@ nur auf dieses Repo.
 5. Zeitplan **stündlich** wählen, einmal „Run Script“ klicken und das Log lesen.
 
 Das Skript ist die Sicherheitsgrenze und prüft jedes Template selbst. Es läuft nie doppelt (Sperre
-`/tmp/claude-sync.lock`) und bricht nach spätestens 10 Minuten ab.
+`/var/run/claude-sync.lock`) und bricht nach spätestens 10 Minuten ab.
 Ändert sich der Prüfer (`unraid/validate-template.php`), musst du das Skript in User Scripts neu einfügen, sonst gilt dort noch die alte Prüfung.
 Steht im Log `WARNUNG TESTMODUS`, ist ein Testschalter gesetzt. Auf Unraid darf das nie vorkommen.
 
@@ -47,7 +47,13 @@ Steht im Log `WARNUNG TESTMODUS`, ist ein Testschalter gesetzt. Auf Unraid darf 
 Alles andere lehnt der Prüfer ab.
 
 ## Updates
-Siehe unten (Entscheidung steht noch aus).
+- Die Images laufen als `:latest`. **Auto-Update** („Auto Update Applications“) wird für `claude-*` **nicht** benutzt;
+  schließe diese Container dort aus.
+- Claude kündigt **jedes** Update im Chat an. Danach klickst du in Unraid auf „Update“.
+- Zeigt Unraid ein Update an, das Claude **nicht** angekündigt hat, ist das ein **Alarmzeichen**: nicht klicken, melden.
+- Hinweis: Die Container erreichen das LAN. Tim hat dieses Restrisiko bewusst akzeptiert.
+- Zurückgezogene Templates löscht der Sync nur nach einem fehlerfreien Lauf mit mindestens einem gültigen Eintrag
+  und ohne ungültige Zeile in `index.txt`; sonst bleibt alles liegen und das Log meldet es.
 
 ## Entwickeln
 - Prüfer: `unraid/validate-template.php` (`php unraid/validate-template.php <datei.xml> <name>`, gibt bei Erfolg genau `OK` aus).

@@ -9,6 +9,8 @@ SYNC="$ROOT/unraid/sync-templates.sh"
 FIX="$ROOT/tests/fixtures"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
+# Sperrdatei im Wegwerf-Ordner (der echte Pfad /var/run/claude-sync.lock braucht root).
+export SYNC_LOCK_FILE="$T/sync.lock"
 
 pass=0
 fail=0
@@ -94,19 +96,22 @@ assert "S5: Datei außerhalb des Musters bleibt" test "$(cat "$DST/.claude-good.
 assert "S5: Symlink mit Muster bleibt" test -L "$DST/.claude-sym.Zz99Yy"
 assert "S5: Symlink-Ziel unverändert" test "$(cat "$T/outside2.txt")" = 'AUSSEN2'
 # S7: zurückgezogene Templates
-assert "S7: claude-gone.xml (nicht mehr im Index) entfernt" test ! -e "$DST/claude-gone.xml"
-assert "S7: Entfernung steht im Log" grep -q 'entfernt: claude-gone.xml' <<< "$LOG"
+assert "S7: Lauf mit Fehlern löscht nichts (claude-gone.xml bleibt)" test "$(cat "$DST/claude-gone.xml")" = 'ZURUECKGEZOGEN'
+assert "S7: kein 'entfernt' im Log bei Fehlerlauf" test -z "$(grep 'entfernt: claude-' <<< "$LOG" || true)"
+assert "S7: Überspringen des Löschens steht im Log" grep -q 'Löschen übersprungen' <<< "$LOG"
+assert "S6: SYNC_LOCK_FILE gemeldet" grep -q 'WARNUNG TESTMODUS: SYNC_LOCK_FILE' <<< "$LOG"
+assert "Sperrdatei-Standard ist /var/run/claude-sync.lock" grep -qF "LOCK_FILE='/var/run/claude-sync.lock'" "$SYNC"
 assert "S7: my-claude-gone.xml bleibt" test "$(cat "$DST/my-claude-gone.xml")" = 'MEINE3'
 assert "S7: claude-<ungültiger Name>.xml bleibt" test "$(cat "$DST/claude-Fremd_Name.xml")" = 'FREMDNAME'
 assert "S7: Ordner claude-ordner.xml bleibt" test -d "$DST/claude-ordner.xml"
 assert "S7: abgelehntes, aber gelistetes Template bleibt" test -e "$DST/claude-evil.xml"
 assert "kein neuer Temp-Rest im Ziel" test -z "$(find "$DST" -name '.claude-*' ! -name '.claude-good.toolong7' ! -name '.claude-sym.Zz99Yy')"
-EXPECTED="claude-good.xml claude-evil.xml claude-linked.xml claude-other.xml claude-Fremd_Name.xml claude-ordner.xml foreign.xml my-claude-has-my.xml my-claude-gone.xml my-foo.xml .claude-good.toolong7 .claude-sym.Zz99Yy"
+EXPECTED="claude-gone.xml claude-good.xml claude-evil.xml claude-linked.xml claude-other.xml claude-Fremd_Name.xml claude-ordner.xml foreign.xml my-claude-has-my.xml my-claude-gone.xml my-foo.xml .claude-good.toolong7 .claude-sym.Zz99Yy"
 ACTUAL="$(ls -A "$DST" | sort | tr '\n' ' ')"
 WANT="$(printf '%s\n' $EXPECTED | sort | tr '\n' ' ')"
 assert "Zielordner enthält genau die erwarteten Dateien" test "$ACTUAL" = "$WANT"
 assert "nichts außerhalb des Zielordners angelegt" test "$(ls -A "$T" | sort | tr '
-' ' ')" = "dst outside.txt outside2.txt src "
+' ' ')" = "dst outside.txt outside2.txt src sync.lock "
 
 # Zweiter Lauf: nichts ändert sich (idempotent).
 set +e
@@ -166,7 +171,7 @@ assert "S3: nur https erlaubt" grep -qxF -- '=https' "$T/curl-args"
 
 # S4: Sperre - läuft schon ein Sync, bricht der zweite ab und ändert nichts.
 mkdir -p "$T/dst-lock"
-exec 8>>/tmp/claude-sync.lock
+exec 8>>"$SYNC_LOCK_FILE"
 flock -n 8
 set +e
 LOG6="$(SYNC_SOURCE_DIR="$SRC" TEMPLATES_DIR="$T/dst-lock" bash "$SYNC" 2>&1)"
@@ -188,6 +193,60 @@ assert "S4: abgelaufene Deadline bricht ab" test "$RC7" -eq 1
 assert "S4: Meldung Zeitlimit" grep -q 'Zeitlimit' <<< "$LOG7"
 assert "S4/S6: Deadline-Testschalter gemeldet" grep -q 'WARNUNG TESTMODUS: SYNC_DEADLINE_SECONDS' <<< "$LOG7"
 assert "S4: nach Deadline nichts geschrieben" test -z "$(ls -A "$T/dst-deadline")"
+
+# S7: fehlerfreier Lauf mit gültigem Eintrag entfernt zurückgezogene Templates (nur claude-<gültiger Name>.xml).
+SRC3="$T/src3"
+DST3="$T/dst3"
+mkdir -p "$SRC3/templates" "$DST3"
+sed "s/hello/good/g" "$FIX/valid-hello.xml" > "$SRC3/templates/good.xml"
+printf 'good\n# Kommentar\n' > "$SRC3/templates/index.txt"
+echo 'ZURUECKGEZOGEN' > "$DST3/claude-gone.xml"
+echo 'MEINE3' > "$DST3/my-claude-gone.xml"
+echo 'FREMDNAME' > "$DST3/claude-Fremd_Name.xml"
+mkdir "$DST3/claude-ordner.xml"
+set +e
+LOG8="$(SYNC_SOURCE_DIR="$SRC3" TEMPLATES_DIR="$DST3" bash "$SYNC" 2>&1)"
+RC8=$?
+set -e
+assert "S7: fehlerfreier Lauf Exit 0" test "$RC8" -eq 0
+assert "S7: claude-gone.xml im Sauberlauf entfernt" test ! -e "$DST3/claude-gone.xml"
+assert "S7: Entfernung steht im Log" grep -q 'entfernt: claude-gone.xml' <<< "$LOG8"
+assert "S7: my-claude-gone.xml bleibt" test "$(cat "$DST3/my-claude-gone.xml")" = 'MEINE3'
+assert "S7: claude-<ungültiger Name>.xml bleibt" test "$(cat "$DST3/claude-Fremd_Name.xml")" = 'FREMDNAME'
+assert "S7: Ordner claude-ordner.xml bleibt" test -d "$DST3/claude-ordner.xml"
+
+# S7 (Fail-safe): leere / nur-Kommentar- / teilweise ungültige index.txt löscht nie etwas.
+for variant in leer kommentar ungueltig; do
+  S8="$T/src-$variant"
+  D8="$T/dst-del-$variant"
+  mkdir -p "$S8/templates" "$D8"
+  cp "$SRC3/templates/good.xml" "$S8/templates/good.xml"
+  case "$variant" in
+    leer) : > "$S8/templates/index.txt" ;;
+    kommentar) printf '# nur Kommentar\n\n# noch einer\n' > "$S8/templates/index.txt" ;;
+    ungueltig) printf 'good\nBad_Name\n' > "$S8/templates/index.txt" ;;
+  esac
+  echo 'ZURUECKGEZOGEN' > "$D8/claude-gone.xml"
+  echo 'ZWEI' > "$D8/claude-zwei.xml"
+  set +e
+  LOG9="$(SYNC_SOURCE_DIR="$S8" TEMPLATES_DIR="$D8" bash "$SYNC" 2>&1)"
+  set -e
+  assert "S7 ($variant): claude-gone.xml bleibt" test "$(cat "$D8/claude-gone.xml")" = 'ZURUECKGEZOGEN'
+  assert "S7 ($variant): claude-zwei.xml bleibt" test "$(cat "$D8/claude-zwei.xml")" = 'ZWEI'
+  assert "S7 ($variant): Überspringen im Log gemeldet" grep -q 'Löschen übersprungen' <<< "$LOG9"
+  assert "S7 ($variant): nichts 'entfernt'" test -z "$(grep 'entfernt: claude-' <<< "$LOG9" || true)"
+done
+
+# S4: SYNC_DEADLINE_SECONDS mit führender Null (008 ist als Oktal ungültig) wird dezimal gelesen.
+D10="$T/dst-lead0"
+mkdir -p "$D10"
+set +e
+LOG10="$(SYNC_DEADLINE_SECONDS=008 SYNC_SOURCE_DIR="$SRC3" TEMPLATES_DIR="$D10" bash "$SYNC" 2>&1)"
+RC10=$?
+set -e
+show "$LOG10"
+assert "S4: Deadline 008 (führende Null) läuft sauber durch" test "$RC10" -eq 0
+assert "S4: Deadline 008 schreibt das Template" cmp -s "$SRC3/templates/good.xml" "$D10/claude-good.xml"
 
 echo
 echo "$pass bestanden, $fail fehlgeschlagen"

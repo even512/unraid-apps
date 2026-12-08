@@ -12,7 +12,7 @@ readonly BASE_URL='https://raw.githubusercontent.com/even512/unraid-apps/main/'
 readonly MAX_BYTES=65536
 readonly MAX_ENTRIES=100
 readonly NAME_RE='^[a-z0-9][a-z0-9-]{0,39}$'
-readonly LOCK_FILE='/tmp/claude-sync.lock'
+LOCK_FILE='/var/run/claude-sync.lock'
 DEADLINE_SECONDS=600
 
 log() { printf '%s\n' "$*"; }
@@ -28,11 +28,17 @@ fi
 if [ -n "${TEMPLATES_DIR:-}" ]; then
   log "WARNUNG TESTMODUS: TEMPLATES_DIR ist gesetzt ($(clean "$TEMPLATES_DIR")) - Zielordner ist nicht der Unraid-Standard."
 fi
+if [ -n "${SYNC_LOCK_FILE:-}" ]; then
+  log "WARNUNG TESTMODUS: SYNC_LOCK_FILE ist gesetzt ($(clean "$SYNC_LOCK_FILE")) - Sperrdatei ist nicht /var/run/claude-sync.lock."
+  LOCK_FILE="$SYNC_LOCK_FILE"
+fi
+readonly LOCK_FILE
 if [ -n "${SYNC_DEADLINE_SECONDS:-}" ]; then
   log "WARNUNG TESTMODUS: SYNC_DEADLINE_SECONDS ist gesetzt ($(clean "$SYNC_DEADLINE_SECONDS"))."
   # Nur Verkürzen ist erlaubt.
-  if [[ "$SYNC_DEADLINE_SECONDS" =~ ^[0-9]{1,3}$ ]] && [ "$SYNC_DEADLINE_SECONDS" -lt "$DEADLINE_SECONDS" ]; then
-    DEADLINE_SECONDS="$SYNC_DEADLINE_SECONDS"
+  # 10# erzwingt Dezimalzahlen (sonst gilt eine führende Null als Oktal und 008 bricht die Rechnung ab).
+  if [[ "$SYNC_DEADLINE_SECONDS" =~ ^[0-9]{1,3}$ ]] && [ "$((10#$SYNC_DEADLINE_SECONDS))" -lt "$DEADLINE_SECONDS" ]; then
+    DEADLINE_SECONDS="$((10#$SYNC_DEADLINE_SECONDS))"
   fi
 fi
 readonly DEADLINE_SECONDS
@@ -320,6 +326,10 @@ function validate_config(SimpleXMLElement $c, string $name, array &$state): void
             if (($a['Mask'] ?? 'false') !== 'false') {
                 reject('Label-Mask muss false sein');
             }
+            // Ein Pflicht-Label mit leerem Wert würde in Unraid das Apply blockieren.
+            if (($a['Required'] ?? '') !== 'false') {
+                reject('Label-Required muss false sein');
+            }
             break;
         default:
             reject('Config-Typ nicht erlaubt: ' . safe($type));
@@ -558,6 +568,7 @@ fi
 
 declare -A listed=()
 failures=0
+invalid_names=0
 entries=0
 overflow=0
 while IFS= read -r line || [ -n "$line" ]; do
@@ -576,6 +587,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   if ! [[ "$line" =~ $NAME_RE ]]; then
     log "ABGELEHNT: ungültiger Name in index.txt (gefiltert): '$(clean_name "$line")'"
     failures=$((failures + 1))
+    invalid_names=$((invalid_names + 1))
     continue
   fi
   name="$line"
@@ -628,8 +640,10 @@ done < "$WORK/index.txt"
 check_deadline
 
 # Zurückgezogene Templates entfernen: claude-<name>.xml, deren Name nicht mehr in index.txt steht.
-# Nur claude-*.xml (reguläre Dateien oder Symlinks, nie Ordner), nie my-*.xml. Bei abgeschnittener Liste nichts löschen.
-if [ "$overflow" -eq 0 ]; then
+# Nur claude-*.xml (reguläre Dateien oder Symlinks, nie Ordner), nie my-*.xml.
+# Fail-safe: Gelöscht wird nur nach einem fehlerfreien Lauf mit mindestens einem gültigen Namen und ohne
+# ungültige Zeile in index.txt. Eine leere, kaputte oder abgeschnittene Liste löscht nie etwas.
+if [ "$failures" -eq 0 ] && [ "$overflow" -eq 0 ] && [ "$invalid_names" -eq 0 ] && [ "${#listed[@]}" -gt 0 ]; then
   for f in "$TEMPLATES_DIR"/claude-*.xml; do
     if [ -L "$f" ]; then
       :
@@ -649,6 +663,8 @@ if [ "$overflow" -eq 0 ]; then
       failures=$((failures + 1))
     fi
   done
+else
+  log "Löschen übersprungen: Lauf mit Fehlern ($failures), ungültigen Zeilen ($invalid_names) oder ohne gültigen Eintrag (${#listed[@]}) - zurückgezogene Templates bleiben liegen."
 fi
 
 if [ "$failures" -gt 0 ]; then
