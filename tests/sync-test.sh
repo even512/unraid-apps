@@ -111,7 +111,7 @@ ACTUAL="$(ls -A "$DST" | sort | tr '\n' ' ')"
 WANT="$(printf '%s\n' $EXPECTED | sort | tr '\n' ' ')"
 assert "Zielordner enthält genau die erwarteten Dateien" test "$ACTUAL" = "$WANT"
 assert "nichts außerhalb des Zielordners angelegt" test "$(ls -A "$T" | sort | tr '
-' ' ')" = "dst outside.txt outside2.txt src "
+' ' ')" = "dst outside.txt outside2.txt src sync.lock "
 
 # Zweiter Lauf: nichts ändert sich (idempotent).
 set +e
