@@ -9,6 +9,8 @@ const DEFAULTS = Object.freeze({
   releaseHour: 9,
   tvmazeUrl: 'https://api.tvmaze.com',
   tmdbUrl: 'https://api.themoviedb.org/3',
+  plextvUrl: 'https://plex.tv',
+  plextvClientsUrl: 'https://clients.plex.tv',
 });
 
 function text(env, key) {
@@ -100,6 +102,18 @@ export function loadConfig(env = process.env, opts = {}) {
   };
   const tvmazeUrl = upstream('TVMAZE_URL', DEFAULTS.tvmazeUrl);
   const tmdbUrl = upstream('TMDB_URL', DEFAULTS.tmdbUrl);
+  // plex.tv (Home-Nutzer, Tokens): feste https-Hosts. PLEXTV_URL nur fuer den Mock, gilt dann fuer beide.
+  // Nur Loopback erlaubt (Mock); jedes andere Ziel bekaeme sonst PLEX_TOKEN zu sehen.
+  let plextvOverride = upstream('PLEXTV_URL', null);
+  if (plextvOverride) {
+    const host = new URL(plextvOverride).hostname;
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) {
+      add('warn', 'PLEXTV_URL_INVALID', 'PLEXTV_URL ist nur fuer lokale Tests (127.0.0.1/localhost) erlaubt, Standard wird verwendet.');
+      plextvOverride = null;
+    }
+  }
+  const plextvUrl = plextvOverride ?? DEFAULTS.plextvUrl;
+  const plextvClientsUrl = plextvOverride ?? DEFAULTS.plextvClientsUrl;
 
   // BASE_URL
   let baseUrl = '';
@@ -176,6 +190,8 @@ export function loadConfig(env = process.env, opts = {}) {
     dataDir,
     tvmazeUrl,
     tmdbUrl,
+    plextvUrl,
+    plextvClientsUrl,
     baseUrl,
     baseUrlOk,
     isLocalDev,

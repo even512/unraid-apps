@@ -33,6 +33,17 @@ export function whenLabel(ts, { now, tz }) {
 
 export const capitalize = (s) => (s ? s[0].toLocaleUpperCase('de') + s.slice(1) : '');
 
+const weekdayDay = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** 'YYYY-MM-DD' -> „Freitag, 1. Januar 2027“. */
+export function fullDateLabel(date) {
+  const ms = dayMs(date);
+  return Number.isFinite(ms) ? weekdayDay.format(ms) : '';
+}
+
+/** Unix-Sekunden -> „21:00 Uhr“ in der Zeitzone tz. */
+export const clockLabel = (ts, tz) => `${new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(ts * 1000)} Uhr`;
+
 /** Anzeigename eines Kontos; ohne eigenen Namen der Benutzername mit grossem Anfang. */
 export const nameOf = (user) => capitalize(user.displayName || user.username);
 

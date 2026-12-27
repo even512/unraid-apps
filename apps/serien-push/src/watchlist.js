@@ -4,7 +4,8 @@ import { localDate } from './detect.js';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-const STATUS_DE = Object.freeze({
+/** TVmaze-Status -> deutscher Anzeigetext (Kacheln, Detailseite). */
+export const STATUS_DE = Object.freeze({
   Running: 'Läuft',
   Ended: 'Beendet',
   'To Be Determined': 'Ungewiss',

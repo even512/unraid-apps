@@ -2,7 +2,7 @@
 // Angemeldete Seiten und API-Antworten werden nie gespeichert, nur die Dateien aus STATIC.
 'use strict';
 
-const CACHE = 'serien-push-v1';
+const CACHE = 'serien-push-v2';
 const OFFLINE = '/offline.html';
 const STATIC = [OFFLINE, '/style.css', '/app.js', '/icons/icon-192.png'];
 
@@ -81,7 +81,7 @@ self.addEventListener('push', (event) => {
   };
   if (tag) Object.assign(options, { tag, renotify: tag === 'test' });
   if (Number.isFinite(data.ts) && data.ts > 0) options.timestamp = data.ts * 1000;
-  event.waitUntil(self.registration.showNotification(title || 'Serien-Push', options));
+  event.waitUntil(self.registration.showNotification(title || 'DropWatch', options));
 });
 
 self.addEventListener('notificationclick', (event) => {

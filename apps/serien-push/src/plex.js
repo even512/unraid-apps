@@ -4,6 +4,8 @@ import { log } from './log.js';
 
 // Fest, damit Plex immer dasselbe "Geraet" sieht
 export const PLEX_CLIENT_ID = '8c1f6a52-3d0e-4b7a-9c55-5e7a1b2c3d4e';
+// Sichtbarer Name, unter dem Plex das Portal als Geraet zeigt
+export const PLEX_PRODUCT = 'DropWatch';
 
 const DIGITS = /^\d{1,10}$/;
 const IMDB = /^tt\d{5,10}$/;
@@ -61,7 +63,7 @@ export function createPlex(config, deps = {}) {
       headers: {
         'X-Plex-Token': config.plexToken,
         'X-Plex-Client-Identifier': PLEX_CLIENT_ID,
-        'X-Plex-Product': 'Serien-Push',
+        'X-Plex-Product': PLEX_PRODUCT,
         Accept: 'application/json',
       },
       ...deps,
@@ -127,6 +129,92 @@ export function createPlex(config, deps = {}) {
         }
       }
       return [...byKey.values()];
+    },
+  };
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const nonNegInt = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null);
+
+/** Folge aus /all?type=4 -> gesehene Folge oder null (ungesehen/unbrauchbar). Nur Zahlen/IDs werden uebernommen. */
+export function toWatchedEpisode(item) {
+  const ratingKey = String(item?.grandparentRatingKey ?? '');
+  if (!DIGITS.test(ratingKey)) return null;
+  const season = nonNegInt(item.parentIndex, 10_000);
+  const number = nonNegInt(item.index, 100_000);
+  const viewCount = Number.isFinite(item.viewCount) ? item.viewCount : 0;
+  // nur angefangen (viewOffset) gilt als ungesehen
+  if (viewCount <= 0 || season === null) return null;
+  const viewedAt = nonNegInt(item.lastViewedAt, 4_102_444_800);
+  const airdate = typeof item.originallyAvailableAt === 'string' && DATE.test(item.originallyAvailableAt)
+    ? item.originallyAvailableAt : null;
+  return { ratingKey, season, number, airdate, viewedAt };
+}
+
+/**
+ * Lesezugriff auf den Plex-Server mit wechselndem Token (Gesehen-Status je Home-Nutzer).
+ * Bewusst getrennt von createPlex: kein festes Nutzer-Token und nicht instrumentiert, damit ein
+ * gesperrtes Profil nicht als Ausfall der Quelle "Plex" erscheint. Token nur als Header.
+ * @param {object} config plexUrl, plexToken, plexConfigured
+ * @param {{fetchImpl?: Function, sleep?: Function, pageSize?: number}} [deps]
+ */
+export function createPlexLibrary(config, deps = {}) {
+  const pageSize = deps.pageSize ?? 200;
+  const client = config.plexConfigured
+    ? createClient({
+      source: 'Plex',
+      baseUrl: config.plexUrl,
+      headers: { 'X-Plex-Client-Identifier': PLEX_CLIENT_ID, 'X-Plex-Product': PLEX_PRODUCT, Accept: 'application/json' },
+      ...deps,
+    })
+    : null;
+  const need = () => {
+    if (!client) throw new UpstreamError('Plex', 'not_configured');
+    return client;
+  };
+
+  return {
+    configured: Boolean(client),
+
+    /** machineIdentifier des Servers (mit Admin-Token, wie createPlex.identity). */
+    async machineIdentifier() {
+      const mc = container((await need().getJson('/identity', { headers: { 'X-Plex-Token': config.plexToken } })).data, 'Plex');
+      const id = typeof mc.machineIdentifier === 'string' ? mc.machineIdentifier : '';
+      if (!/^[A-Za-z0-9-]{8,100}$/.test(id)) throw new UpstreamError('Plex', 'parse');
+      return id;
+    },
+
+    /**
+     * Alle gesehenen Folgen aller Serien-Bibliotheken, die dieses Token sieht.
+     * Scheitert eine Seite, scheitert der ganze Aufruf (kein halber Stand).
+     * @param {string} token Server-Token des Profils
+     * @returns {Promise<Array<{ratingKey: string, season: number, number: number|null, airdate: string|null, viewedAt: number|null}>>}
+     */
+    async listWatchedEpisodes(token) {
+      const c = need();
+      const auth = { 'X-Plex-Token': token };
+      const sections = container((await c.getJson('/library/sections', { headers: auth })).data, 'Plex').Directory ?? [];
+      const out = [];
+      for (const section of Array.isArray(sections) ? sections : []) {
+        if (section?.type !== 'show' || !DIGITS.test(String(section.key))) continue;
+        for (let start = 0, pages = 0; pages < 500; pages += 1) {
+          const { data } = await c.getJson(`/library/sections/${section.key}/all?type=4`, {
+            headers: { ...auth, 'X-Plex-Container-Start': String(start), 'X-Plex-Container-Size': String(pageSize) },
+          });
+          const mc = container(data, 'Plex');
+          const items = Array.isArray(mc.Metadata) ? mc.Metadata : [];
+          for (const item of items) {
+            const ep = toWatchedEpisode(item);
+            if (ep) out.push(ep);
+          }
+          start += items.length;
+          const total = Number.isInteger(mc.totalSize) ? mc.totalSize : null;
+          // leere Seite vor dem angekuendigten Ende = Teilabruf: lieber Fehler als halber Stand
+          if (items.length === 0 && total !== null && start < total) throw new UpstreamError('Plex', 'parse');
+          if (items.length === 0 || (total !== null ? start >= total : items.length < pageSize)) break;
+        }
+      }
+      return out;
     },
   };
 }

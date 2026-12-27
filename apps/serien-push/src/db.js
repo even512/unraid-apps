@@ -240,6 +240,39 @@ const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 7,
+    up(db) {
+      db.exec(`
+        -- Verknuepftes Plex-Home-Profil je Konto (ID von plex.tv, Anzeigename). Tokens liegen nie in der DB.
+        ALTER TABLE users ADD COLUMN plex_home_user_id TEXT;
+        ALTER TABLE users ADD COLUMN plex_home_title TEXT;
+        -- Genres als JSON-Liste: TVmaze (englisch) und TMDB (deutsch)
+        ALTER TABLE shows ADD COLUMN genres TEXT;
+        ALTER TABLE shows ADD COLUMN genres_de TEXT;
+
+        -- Gesehen-Stand je Konto, roh aus Plex (Staffel/Folge/Datum); Anzeige ordnet ueber show_id+season+number zu.
+        -- Wird je Konto nur nach einem vollstaendigen Abgleich komplett ersetzt.
+        CREATE TABLE watched (
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          show_id INTEGER NOT NULL REFERENCES shows(id) ON DELETE CASCADE,
+          season INTEGER NOT NULL,
+          number INTEGER NOT NULL,
+          airdate TEXT,
+          viewed_at INTEGER,
+          PRIMARY KEY (user_id, show_id, season, number)
+        ) STRICT;
+        CREATE INDEX watched_show_idx ON watched(show_id);
+
+        -- synced_at = letzter vollstaendiger Abgleich, error = letzter Fehler (NULL = in Ordnung)
+        CREATE TABLE watched_sync (
+          user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          synced_at INTEGER,
+          error TEXT
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

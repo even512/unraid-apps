@@ -1,4 +1,4 @@
-// Serien-Auswahl: alles aus Plex, Antippen setzt auf die Watchlist oder nimmt herunter.
+// Serien-Auswahl: alles aus Plex; Cover/Titel oeffnet die Detailseite, der Knopf schaltet die Watchlist um.
 import { html } from './html.js';
 import { renderPage } from './layout.js';
 import { ICON, cover } from './parts.js';
@@ -11,8 +11,8 @@ function showTile(s) {
 <span class="meta">${s.matchState === 'pending' ? 'Wird noch vorbereitet' : 'Keine Termine bekannt'}</span></div></li>`;
   }
   return html`<li class="pick-item" data-search="${search}">
-<button type="button" class="pick" data-pick="${s.id}" data-title="${s.title}" data-on="${s.onWatchlist ? '1' : '0'}">${text}
-<span class="pick-state">${ICON.check}<span data-state>${s.onWatchlist ? 'Auf der Watchlist' : 'Hinzufügen'}</span><span class="sr-only" data-off-hint${s.onWatchlist ? '' : html` hidden`}>, antippen zum Entfernen</span></span></button></li>`;
+${s.selectable ? html`<a class="pick" href="/serie/${s.id}">${text}</a>` : html`<div class="pick">${text}</div>`}
+<button type="button" class="pick-state" data-pick="${s.id}" data-title="${s.title}" data-on="${s.onWatchlist ? '1' : '0'}">${ICON.check}<span data-state>${s.onWatchlist ? 'Auf der Watchlist' : 'Hinzufügen'}</span><span class="sr-only">: ${s.title}</span><span class="sr-only" data-off-hint${s.onWatchlist ? '' : html` hidden`}>, antippen zum Entfernen</span></button></li>`;
 }
 
 function emptyText({ shell, plexConfigured, plexOk }) {
@@ -31,7 +31,7 @@ function emptyText({ shell, plexConfigured, plexOk }) {
 
 export function showsPage({ shell, shows, plexConfigured, plexOk }) {
   const picked = shows.filter((s) => s.onWatchlist).length;
-  const list = html`<p class="lead">Tippe an, was auf eure gemeinsame Watchlist soll. <span data-picked-text>${
+  const list = html`<p class="lead">Setz mit dem Knopf auf eure gemeinsame Watchlist, was ihr verfolgen wollt. Ein Tipp aufs Cover zeigt alle Folgen. <span data-picked-text>${
     picked === 1 ? '1 Serie ist drauf.' : `${picked} Serien sind drauf.`}</span></p>
 <div class="searchbar"><label for="filter" class="sr-only">Serien filtern</label>${ICON.search}
 <input id="filter" type="search" placeholder="Titel eingeben" autocomplete="off" spellcheck="false" enterkeyhint="search"></div>

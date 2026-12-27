@@ -1,4 +1,4 @@
-// Gemeinsamer HTTP-Client fuer Upstream-Dienste (Plex, TVmaze, TMDB).
+// Gemeinsamer HTTP-Client fuer Upstream-Dienste (Plex, plex.tv, TVmaze, TMDB).
 // Nur feste Basis-URLs aus der Konfiguration, nie dynamische Ziele. Fehler enthalten nie Tokens/URLs.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +27,9 @@ const LABELS = Object.freeze({
   too_large: 'Antwort zu gross',
   redirect: 'unzulaessige Weiterleitung',
   busy: 'ausgelastet (zu viele wartende Anfragen)',
+  no_access: 'kein Zugang zum Plex-Server',
+  pin_required: 'Profil mit PIN wird nicht unterstuetzt',
+  profile_missing: 'Profil nicht (mehr) in Plex Home',
 });
 
 /** Fehler eines Upstream-Dienstes. `kind` ist stabil, `message` enthaelt weder URL noch Token. */

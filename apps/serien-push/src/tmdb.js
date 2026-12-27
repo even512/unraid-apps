@@ -21,6 +21,10 @@ function normalize(r) {
       ? `https://image.tmdb.org/t/p/w342${r.poster_path}` : null,
     status: str(r.status, 40),
     originCountry: Array.isArray(r.origin_country) ? r.origin_country.filter((c) => typeof c === 'string').slice(0, 5) : [],
+    // nur in details() gefuellt (Suche liefert genre_ids); Namen in der angefragten Sprache
+    genres: Array.isArray(r.genres)
+      ? [...new Set(r.genres.map((g) => str(g?.name, 40)).filter(Boolean))].slice(0, 10)
+      : [],
   };
 }
 

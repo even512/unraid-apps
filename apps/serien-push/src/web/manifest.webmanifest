@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Serien-Push",
-  "short_name": "Serien-Push",
+  "name": "DropWatch",
+  "short_name": "DropWatch",
   "description": "Neue Folgen, Staffeln und Starttermine unserer Serien",
   "lang": "de",
   "dir": "ltr",

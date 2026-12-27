@@ -6,12 +6,14 @@ import {
 import {
   UserError, countUsers, getUserById, listUsers, createUser, resetPassword, changeOwnPassword, deleteUser,
 } from '../users.js';
+import { listPlexProfiles, setPlexProfile } from '../watched.js';
 import { HttpError, htmlResponse, jsonResponse, redirect } from '../http/util.js';
 import { loginPage, hintPage, accountPage, adminUsersPage } from '../views/account.js';
 import { buildShell } from './shell.js';
 
 const ERROR_STATUS = Object.freeze({
   USERNAME_TAKEN: 409, LAST_ADMIN: 409, NOT_FOUND: 404, THROTTLED: 429, CURRENT_WRONG: 400,
+  UPSTREAM: 502, UNAVAILABLE: 503,
 });
 
 // Erfolgsmeldungen nach POST -> 303: nur feste Codes aus der Query, nie freier Text
@@ -22,6 +24,8 @@ const ADMIN_OK = Object.freeze({
   angelegt: 'Das Konto wurde angelegt. Beim ersten Anmelden muss ein neues Passwort vergeben werden.',
   pw: 'Das Passwort wurde gesetzt. Das Konto muss es beim nächsten Anmelden ändern.',
   geloescht: 'Das Konto wurde gelöscht.',
+  plex: 'Das Plex-Profil ist gespeichert. Der Gesehen-Status wird jetzt geholt.',
+  plexaus: 'Das Konto ist mit keinem Plex-Profil verknüpft.',
 });
 const okText = (map, ctx) => {
   const code = ctx.query.get('ok');
@@ -31,12 +35,12 @@ const okText = (map, ctx) => {
 const isJsonRequest = (ctx) => String(ctx.req.headers['content-type'] ?? '').toLowerCase().startsWith('application/json');
 const str = (v) => (typeof v === 'string' ? v : '');
 
-function fail(ctx, err, render) {
+async function fail(ctx, err, render) {
   if (!(err instanceof UserError)) throw err;
   const status = ERROR_STATUS[err.code] ?? 400;
   const headers = err.retryAfter ? { 'Retry-After': String(err.retryAfter) } : {};
   if (isJsonRequest(ctx)) return jsonResponse({ error: err.message, code: err.code }, status, headers);
-  return htmlResponse(render(err.message), status, headers);
+  return htmlResponse(await render(err.message), status, headers);
 }
 
 function withCookie(response, cookie) {
@@ -48,7 +52,7 @@ function parseId(ctx) {
   return Number(ctx.params.id);
 }
 
-export function registerAccountRoutes(router, { config, db }) {
+export function registerAccountRoutes(router, { config, db, sources, jobs = null }) {
   // ------------------------------------------------------------ Anmeldung
   router.get('/login', (ctx) => {
     if (!config.baseUrlOk) {
@@ -121,14 +125,16 @@ export function registerAccountRoutes(router, { config, db }) {
 
   // ------------------------------------------------------------ Kontenverwaltung (Admin)
   const adminPost = (ctx) => requireAdminCsrf(ctx);
-  const usersPage = (s, error = '', success = '') => adminUsersPage({
+  const usersPage = async (s, error = '', success = '') => adminUsersPage({
+    // rendert auch bei plex.tv-Ausfall (dann Hinweis statt Liste)
+    plex: await listPlexProfiles(db, sources.plexHome),
     shell: buildShell({ db, config }, s, 'verwaltung'), users: listUsers(db),
     now: Math.floor(Date.now() / 1000), tz: config.tz, error, success,
   });
 
-  router.get('/admin/konten', (ctx) => {
+  router.get('/admin/konten', async (ctx) => {
     const s = requireAdmin(ctx);
-    return htmlResponse(usersPage(s, '', okText(ADMIN_OK, ctx)));
+    return htmlResponse(await usersPage(s, '', okText(ADMIN_OK, ctx)));
   });
 
   router.post('/admin/konten', async (ctx) => {
@@ -152,7 +158,7 @@ export function registerAccountRoutes(router, { config, db }) {
     const s = await adminPost(ctx);
     const id = parseId(ctx);
     if (id === s.user.id) {
-      return htmlResponse(usersPage(s, 'Das eigene Passwort änderst du unter „Konto“.'), 400);
+      return htmlResponse(await usersPage(s, 'Das eigene Passwort änderst du unter „Konto“.'), 400);
     }
     try {
       await resetPassword(db, id, str(s.body.new_password));
@@ -162,6 +168,25 @@ export function registerAccountRoutes(router, { config, db }) {
       return fail(ctx, err, (m) => usersPage(s, m));
     }
   });
+
+  router.post('/admin/konten/:id/plex', async (ctx) => {
+    const s = await adminPost(ctx);
+    const id = parseId(ctx);
+    const value = s.body.home_user_id;
+    try {
+      // fehlt das Feld (gesperrte Option ausgewaehlt), darf nichts getrennt werden
+      if (typeof value !== 'string') throw new UserError('INVALID', 'Bitte ein Plex-Profil wählen.');
+      const r = await setPlexProfile(db, sources.plexHome, id, value);
+      // sofort abgleichen, aber nicht darauf warten
+      if (r.linked) jobs?.syncWatchedNow(id);
+      if (isJsonRequest(ctx)) return jsonResponse({ ok: true, linked: r.linked });
+      return redirect(`/admin/konten?ok=${r.linked ? 'plex' : 'plexaus'}`);
+    } catch (err) {
+      return fail(ctx, err, (m) => usersPage(s, m));
+    }
+  });
+
+  router.get('/admin/konten/:id/plex', () => redirect('/admin/konten'));
 
   router.post('/admin/konten/:id/loeschen', async (ctx) => {
     const s = await adminPost(ctx);

@@ -35,6 +35,16 @@ export function cover(title, url) {
 
 export const notice = (error, success) => html`${error ? html`<p class="notice error" role="alert">${error}</p>` : ''}${success ? html`<p class="notice ok" role="status">${success}</p>` : ''}`;
 
+/** Gesehen-Fortschritt (nur bei verknuepftem Konto). <progress> statt Inline-Style (CSP). */
+export function progressBar(p) {
+  if (!p || !p.total) return '';
+  return html`<span class="progress-box${p.complete ? ' complete' : ''}"><progress max="${p.total}" value="${p.watched}" aria-hidden="true"></progress><span class="progress-text">${
+    p.complete ? 'Alles gesehen' : `${p.watched} von ${p.total} gesehen`}</span></span>`;
+}
+
+/** Haken „gesehen“ in der Akzentfarbe. */
+export const seenMark = html`<span class="seen">${ICON.check}<span>gesehen</span></span>`;
+
 /** Lange Liste: die ersten `first` Eintraege direkt, der Rest aufklappbar. */
 export function foldedList(items, { first, className, label }) {
   const rest = items.length - first;

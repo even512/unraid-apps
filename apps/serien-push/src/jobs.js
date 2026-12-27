@@ -1,6 +1,7 @@
 // Hintergrund-Jobs ohne Bibliothek: eine setTimeout-Kette, Jobs laufen nie gleichzeitig.
 //   plex    stuendlich  Plex-Sync + Anfrage-Uebernahme
 //   tvmaze  stuendlich  /updates/shows -> geaenderte Watchlist-/Anfrage-Serien nachladen -> Erkennung
+//   watched stuendlich  Gesehen-Status der verknuepften Plex-Profile (nach plex; erstmals 1 min nach Start)
 //   aired   15 min      lokale Auswertung "Folge erschienen" (ohne Netz)
 //   daily   taeglich    Sicherung + Aufraeumen abgelaufener Sessions
 // Letzter Lauf/Fehler je Job und je Quelle stehen in `meta` (Admin-Status).
@@ -9,6 +10,8 @@ import { storeShowFull } from './shows.js';
 import { detectAired, detectSeasons, baselineEpisodes, computeReleaseAt, localDate } from './detect.js';
 import { insertEvents } from './events.js';
 import { adoptPlexArrivals } from './requests.js';
+import { enrichGerman } from './matching.js';
+import { syncWatched, listWatchedSync } from './watched.js';
 import { backupDatabase } from './db.js';
 import { cleanupExpired } from './auth.js';
 import { UpstreamError } from './net.js';
@@ -16,8 +19,9 @@ import { log } from './log.js';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-export const JOB_NAMES = Object.freeze(['refresh', 'plex', 'tvmaze', 'aired', 'daily']);
-export const INTERVALS = Object.freeze({ plex: 3600, tvmaze: 3600, aired: 900, daily: 86400 });
+export const JOB_NAMES = Object.freeze(['refresh', 'plex', 'watched', 'tvmaze', 'aired', 'daily']);
+export const INTERVALS = Object.freeze({ plex: 3600, watched: 3600, tvmaze: 3600, aired: 900, daily: 86400 });
+const WATCHED_FIRST_DELAY = 60; // Gesehen-Abgleich einmal 1 min nach Start
 const RETRY_AFTER_ERROR = 900; // nach einem Fehler frueher erneut versuchen
 const DUE_SLACK = 30;
 // TVmaze insgesamt nicht verfuegbar: Lauf abbrechen statt Serie fuer Serie scheitern
@@ -39,7 +43,8 @@ function readJsonMeta(db, key) {
 
 /** Fehlertext fuer Status-Anzeige: Upstream-Meldungen sind URL-/Token-frei, alles andere bleibt im Log. */
 function publicError(err) {
-  return err instanceof UpstreamError ? err.message : 'Interner Fehler (Details im Server-Log)';
+  if (err instanceof UpstreamError) return err.message;
+  return typeof err?.publicMessage === 'string' ? err.publicMessage : 'Interner Fehler (Details im Server-Log)';
 }
 
 /**
@@ -81,10 +86,12 @@ export function instrumentSources(db, sources, { now = nowSec } = {}) {
     }
     out[name] = wrapped;
   }
+  // Weitere Quellen (z. B. plexHome mit der gemeinsamen Token-Map) unveraendert durchreichen
+  for (const [name, src] of Object.entries(sources)) if (!(name in out)) out[name] = src;
   return out;
 }
 
-/** Status fuer den Admin: Jobs und Quellen. */
+/** Status fuer den Admin: Jobs, Quellen und Gesehen-Abgleich je verknuepftem Konto (watched). */
 export function readStatus(db, config) {
   const jobs = {};
   for (const name of JOB_NAMES) jobs[name] = readJsonMeta(db, `job:${name}`);
@@ -99,7 +106,7 @@ export function readStatus(db, config) {
       error: s?.error ?? null,
     };
   }
-  return { jobs, sources };
+  return { jobs, sources, watched: listWatchedSync(db) };
 }
 
 // ---------------------------------------------------------------- Erkennung auf der DB
@@ -187,6 +194,27 @@ export function storeAndDetect(db, full, { now, releaseHour, tz }) {
   });
 }
 
+/**
+ * Serie mit neuem TVmaze-Stand speichern, OHNE Erkennung und Ereignisse (Detailseite, Serien ausserhalb der
+ * Watchlist). Steht die Serie inzwischen auf der Watchlist, wird nichts gespeichert: die laedt der Job mit
+ * Erkennung (sonst gingen Staffel-Aenderungen unbemerkt verloren). Kommt sie spaeter auf die Watchlist,
+ * gilt die bestehende stille Grundaufnahme.
+ * @returns {number|null} showId oder null (nicht gespeichert)
+ */
+export function storeQuiet(db, full, { now, releaseHour, tz }) {
+  return db.transaction((d) => {
+    const prev = d.get(
+      `SELECT s.id, w.show_id IS NOT NULL AS on_watchlist FROM shows s
+         LEFT JOIN watchlist w ON w.show_id = s.id WHERE s.tvmaze_id = ?`,
+      full.show.tvmazeId,
+    );
+    if (!prev || prev.on_watchlist === 1) return null;
+    const { showId } = storeShowFull(d, full, { now });
+    updateReleaseTimes(d, { showId, releaseHour, tz });
+    return showId;
+  });
+}
+
 /** Lokale Auswertung "erschienen" fuer alle Watchlist-Serien nach der Grundaufnahme. */
 export function evaluateAired(db, { now, releaseHour, tz }) {
   return db.transaction((d) => {
@@ -220,6 +248,8 @@ export function createJobs({
   let ticking = null;
   let wakeAgain = false;
   let chain = Promise.resolve();
+  let watchedNotBefore = null; // In-Memory: erster Gesehen-Abgleich 1 min nach start()
+  const watchedBackoff = new Map(); // userId -> naechster Versuch (nach Fehlschlag erst zur naechsten vollen Stunde)
 
   /** Exklusiv ausfuehren: nie zwei Jobs gleichzeitig (gemeinsame DB, gemeinsame TVmaze-Drossel). */
   function exclusive(fn) {
@@ -247,7 +277,9 @@ export function createJobs({
       Object.assign(state, { lastOk: started, ok: true, summary: summary ?? null, durationMs: Date.now() - t0 });
       return summary;
     } catch (err) {
-      log.error('Job fehlgeschlagen', { job: name, error: err });
+      // erwartbare Ausfaelle (z. B. plex.tv/Netz im Job watched) ohne Stacktrace; Programmfehler als error
+      if (err?.expected) log.warn('Job fehlgeschlagen', { job: name, message: publicError(err) });
+      else log.error('Job fehlgeschlagen', { job: name, error: err });
       Object.assign(state, { ok: false, lastError: publicError(err), lastErrorAt: started, durationMs: Date.now() - t0 });
       return null;
     } finally {
@@ -275,7 +307,13 @@ export function createJobs({
       log.warn('Serie bei TVmaze nicht (mehr) vorhanden', { showId: row.id, tvmazeId: row.tvmaze_id });
       return [];
     }
-    return storeAndDetect(db, full, { now: t, releaseHour, tz });
+    const events = storeAndDetect(db, full, { now: t, releaseHour, tz });
+    // Deutsche Genres fuer bereits zugeordnete Serien nachfuellen (einmalig; enrichGerman faengt TMDB-Fehler ab)
+    if (sources.tmdb?.configured) {
+      const show = db.get('SELECT * FROM shows WHERE id = ? AND genres_de IS NULL', row.id);
+      if (show) await enrichGerman(db, show, { tmdb: sources.tmdb });
+    }
+    return events;
   }
 
   /** Mehrere Serien nacheinander laden; serienbezogene Fehler ueberspringen, Ausfall bricht ab. */
@@ -374,6 +412,21 @@ export function createJobs({
     return { candidates: candidates.length, since: since ?? 'all', ...r };
   }
 
+  async function doWatched(t) {
+    const r = await syncWatched(db, sources.plexHome, { now: t, shouldStop: () => halted, backoff: watchedBackoff });
+    if (r.failed > 0 && r.synced === 0) {
+      // Job als fehlgeschlagen fuehren; Einzelheiten je Konto stehen in watched_sync. Zugangsfehler nur bei echtem 401/403.
+      const all = r.accessErrors === r.failed;
+      throw Object.assign(new Error('Gesehen-Abgleich fehlgeschlagen'), {
+        expected: true,
+        publicMessage: all
+          ? `Gesehen-Abgleich fehlgeschlagen: ${r.failed === 1 ? 'ein Profil' : `${r.failed} Profile`} ohne Zugang`
+          : 'Gesehen-Abgleich fehlgeschlagen (Einzelheiten je Konto unter Gesehen-Status)',
+      });
+    }
+    return r;
+  }
+
   async function doAired(t) {
     ensureReleaseRule();
     const events = evaluateAired(db, { now: t, releaseHour, tz });
@@ -388,7 +441,7 @@ export function createJobs({
     return out;
   }
 
-  const runners = { refresh: doRefresh, plex: doPlex, tvmaze: doTvmaze, aired: doAired, daily: doDaily };
+  const runners = { refresh: doRefresh, plex: doPlex, watched: doWatched, tvmaze: doTvmaze, aired: doAired, daily: doDaily };
   const run = (name) => exclusive(() => runJob(name, runners[name]));
 
   function isDue(name, t) {
@@ -401,8 +454,14 @@ export function createJobs({
 
   async function runDue() {
     if (pendingRefresh.size) await run('refresh');
-    for (const name of ['plex', 'tvmaze', 'aired', 'daily']) {
+    for (const name of ['plex', 'watched', 'tvmaze', 'aired', 'daily']) {
       if (halted) break;
+      if (name === 'watched' && watchedNotBefore !== null) {
+        if (now() < watchedNotBefore) continue;
+        watchedNotBefore = null;
+        await run(name);
+        continue;
+      }
       if (isDue(name, now())) await run(name);
     }
   }
@@ -436,6 +495,7 @@ export function createJobs({
       if (!stopped) return;
       stopped = false;
       halted = false;
+      watchedNotBefore = now() + WATCHED_FIRST_DELAY;
       schedule(startDelayMs);
     },
     async stop() {
@@ -457,6 +517,16 @@ export function createJobs({
     runPlex: () => run('plex'),
     runTvmaze: () => run('tvmaze'),
     runAired: () => run('aired'),
+    runWatched: () => run('watched'),
+    /**
+     * Gesehen-Status eines Kontos sofort abgleichen (z. B. nach dem Verknuepfen), exklusiv wie ein Job,
+     * ohne den Job-Status zu aendern. Fehler landen in watched_sync. Nicht abwarten muessen.
+     */
+    syncWatchedNow: (userId) => exclusive(() => syncWatched(db, sources.plexHome, { now: now(), userId, backoff: watchedBackoff }))
+      .catch((err) => {
+        log.error('Gesehen-Abgleich fehlgeschlagen', { userId, error: err });
+        return null;
+      }),
     runDaily: () => run('daily'),
     runDue: () => runDue(),
     status: () => readStatus(db, config),

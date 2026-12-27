@@ -82,7 +82,8 @@ export async function matchTmdbResult(tmdbId, { tmdb, tvmaze }, { interactive = 
 }
 
 /**
- * Deutsche Texte aus TMDB holen und speichern. Ohne TMDB oder ohne Treffer: false (kein Fehler).
+ * Deutsche Texte und Genres aus TMDB holen und speichern. Ohne TMDB oder ohne Treffer: false (kein Fehler).
+ * Ohne Treffer gilt die Serie als geprueft (genres_de = '[]'), damit sie nicht bei jedem Abruf erneut gesucht wird.
  * Upstream-Fehler werden geloggt und ergeben false (die Anzeige faellt auf TVmaze zurueck).
  */
 export async function enrichGerman(db, show, { tmdb }) {
@@ -93,10 +94,17 @@ export async function enrichGerman(db, show, { tmdb }) {
     const imdbId = show.imdb_id ?? show.imdbId ?? null;
     if (!tmdbId && tvdbId) tmdbId = (await tmdb.find({ tvdb: tvdbId }))[0]?.tmdbId ?? null;
     if (!tmdbId && imdbId) tmdbId = (await tmdb.find({ imdb: imdbId }))[0]?.tmdbId ?? null;
-    if (!tmdbId) return false;
+    const checked = () => db.run("UPDATE shows SET genres_de = '[]' WHERE id = ? AND genres_de IS NULL", show.id);
+    if (!tmdbId) {
+      checked();
+      return false;
+    }
     const d = await tmdb.details(tmdbId, 'de-DE');
-    if (!d) return false;
-    saveEnrichment(db, show.id, { tmdbId, title: d.title, overview: d.overview, posterUrl: d.posterUrl });
+    if (!d) {
+      checked();
+      return false;
+    }
+    saveEnrichment(db, show.id, { tmdbId, title: d.title, overview: d.overview, posterUrl: d.posterUrl, genres: d.genres ?? [] });
     return true;
   } catch (err) {
     if (!(err instanceof UpstreamError)) throw err;
