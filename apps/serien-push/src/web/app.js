@@ -191,6 +191,27 @@
     }));
   }
 
+  // ---------------------------------------------------------------- Serienseite
+
+  const watchButton = $('[data-watch]');
+  if (watchButton) {
+    const toggleWatch = () => busy(watchButton, async () => {
+      const { watch, title, gone } = watchButton.dataset;
+      const on = watchButton.dataset.on === '1';
+      // Was nicht mehr in Plex ist, laesst sich nicht zurueckholen
+      if (on && gone && !window.confirm(`„${title}“ ist nicht mehr in Plex und lässt sich danach nicht wieder hinzufügen. Trotzdem entfernen?`)) return;
+      if (on) await removeShow(watch);
+      else await addShow(watch);
+      watchButton.dataset.on = on ? '0' : '1';
+      watchButton.classList.toggle('primary', on);
+      watchButton.textContent = on ? 'Auf die Watchlist' : 'Von der Watchlist nehmen';
+      if (on && gone) watchButton.hidden = true;
+      snack(on ? `„${title}“ ist von der Watchlist runter.` : `„${title}“ ist auf der Watchlist.`,
+        on && gone ? {} : { action: { label: 'Rückgängig', run: toggleWatch } });
+    });
+    watchButton.addEventListener('click', toggleWatch);
+  }
+
   // ---------------------------------------------------------------- Serien aus Plex
 
   const showList = $('[data-shows]');
@@ -428,13 +449,13 @@
   const PUSH_TEXT = {
     on: ['Eingeschaltet', 'Neue Folgen, Staffeln und Starttermine kommen als Meldung auf dieses Gerät.'],
     off: ['Meldungen sind aus', 'Schalte sie ein, dann erfährst du auf diesem Gerät sofort, wenn es Neues gibt.'],
-    blocked: ['Meldungen sind blockiert', 'Dein Gerät lässt für Serien-Push keine Meldungen zu. Das kannst du ändern:'],
-    unsupported: ['Hier nicht möglich', 'Dieser Browser kann keine Meldungen anzeigen. Öffne Serien-Push auf dem Handy in Chrome.'],
+    blocked: ['Meldungen sind blockiert', 'Dein Gerät lässt für DropWatch keine Meldungen zu. Das kannst du ändern:'],
+    unsupported: ['Hier nicht möglich', 'Dieser Browser kann keine Meldungen anzeigen. Öffne DropWatch auf dem Handy in Chrome.'],
     unavailable: ['Gerade nicht möglich', 'Meldungen sind im Moment für alle ausgeschaltet. Neuigkeiten findest du weiter auf der Startseite.'],
     error: ['Gerade nicht zu prüfen', 'Es ließ sich nicht feststellen, ob Meldungen an sind. Bitte lade die Seite später neu.'],
   };
   const UNBLOCK_STEPS = standalone
-    ? ['Halte das Symbol von Serien-Push auf dem Startbildschirm gedrückt und tippe auf „App-Info“.', 'Tippe auf „Benachrichtigungen“ und schalte sie ein.', 'Öffne Serien-Push neu und tippe hier auf „Einschalten“.']
+    ? ['Halte das Symbol von DropWatch auf dem Startbildschirm gedrückt und tippe auf „App-Info“.', 'Tippe auf „Benachrichtigungen“ und schalte sie ein.', 'Öffne DropWatch neu und tippe hier auf „Einschalten“.']
     : ['Tippe in Chrome auf das Symbol links neben der Adresse.', 'Wähle „Berechtigungen“ und dann „Benachrichtigungen“.', 'Erlaube sie und lade diese Seite neu.'];
 
   const pushBox = $('[data-push]');
@@ -450,7 +471,7 @@
     const [title, message] = PUSH_TEXT[state];
     pushBox.dataset.state = state;
     $('[data-push-title]', pushBox).textContent = title;
-    $('[data-push-text]', pushBox).textContent = isHint && state === 'blocked' ? 'Dein Gerät lässt für Serien-Push keine Meldungen zu.' : message;
+    $('[data-push-text]', pushBox).textContent = isHint && state === 'blocked' ? 'Dein Gerät lässt für DropWatch keine Meldungen zu.' : message;
     const show = (name, visible) => { const node = $(name, pushBox); if (node) node.hidden = !visible; };
     show('[data-push-on]', state === 'off');
     show('[data-push-test]', state === 'on');

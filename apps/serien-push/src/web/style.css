@@ -1,4 +1,4 @@
-/* Serien-Push: festes dunkles Design, mobil zuerst (ab 360 px), Cover im Mittelpunkt. */
+/* DropWatch: festes dunkles Design, mobil zuerst (ab 360 px), Cover im Mittelpunkt. */
 :root {
   color-scheme: dark;
   --bg: #0c1517;
@@ -647,7 +647,26 @@ summary::-webkit-details-marker {
   text-align: left;
 }
 
-button.pick {
+.pick-item {
+  display: flex;
+  flex-direction: column;
+}
+
+a.pick {
+  text-decoration: none;
+}
+
+.pick-item > .pick {
+  flex: 1;
+  height: auto;
+}
+
+button.pick-state {
+  width: 100%;
+  margin-top: 0.5rem;
+  background: transparent;
+  color: var(--fg);
+  font-family: inherit;
   cursor: pointer;
 }
 
@@ -659,6 +678,7 @@ button.pick {
 
 .pick-state {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
@@ -671,10 +691,6 @@ button.pick {
   font-weight: 600;
 }
 
-.pick .meta + .pick-state {
-  margin-top: 0.5rem;
-}
-
 .pick .meta {
   flex: 1;
 }
@@ -685,22 +701,222 @@ button.pick {
   height: 18px;
 }
 
-[data-on="1"] .pick-state {
+button.pick-state[data-on="1"] {
   border-color: var(--good);
   background: var(--good);
   color: #06281a;
 }
 
-[data-on="1"] .pick-state .icon {
+.pick-state[data-on="1"] .icon {
   display: block;
 }
 
-[data-on="1"] .cover {
+.pick-item:has([data-on="1"]) .cover {
   box-shadow: 0 0 0 3px var(--good);
 }
 
 .off .cover {
   opacity: 0.5;
+}
+
+/* ---------- Links auf die Serienseite ---------- */
+
+.tile-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.soon,
+.feed-item {
+  position: relative;
+}
+
+a.stretch {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.stretch::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.feed-item .icon-btn {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- Gesehen ---------- */
+
+.seen {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.seen .icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 3;
+}
+
+.progress-box {
+  display: block;
+  margin: 0.3rem 0;
+}
+
+.progress-box progress {
+  display: block;
+  width: 100%;
+  height: 0.45rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--line);
+  appearance: none;
+}
+
+progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+progress::-moz-progress-bar {
+  background: var(--accent);
+}
+
+.progress-text {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--fg);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.progress-box.complete .progress-text {
+  color: var(--accent);
+}
+
+/* ---------- Serienseite ---------- */
+
+.show-head {
+  display: grid;
+  gap: 1rem;
+}
+
+.show-head .cover {
+  width: min(70%, 15rem);
+  justify-self: center;
+}
+
+.show-info {
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.show-info .btn {
+  justify-self: start;
+}
+
+.genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.genres li {
+  padding: 0.1rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  font-size: 0.875rem;
+}
+
+.next-episode {
+  padding: 1rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.next-episode > * + * {
+  margin-top: 0.35rem;
+}
+
+.next-when {
+  color: var(--accent);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.seasons {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.season {
+  padding: 0.25rem 0.9rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.season summary {
+  flex-wrap: wrap;
+  column-gap: 0.75rem;
+  min-height: 52px;
+}
+
+.season summary h3 {
+  font-size: 1.0625rem;
+}
+
+.season summary .meta {
+  font-weight: 400;
+}
+
+.season > p {
+  padding-bottom: 0.75rem;
+}
+
+.episodes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.ep-number {
+  flex: none;
+  min-width: 1.75rem;
+  color: var(--muted);
+  font-weight: 700;
+  text-align: right;
+}
+
+.ep-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ep-date {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.upcoming .ep-date {
+  color: var(--good);
+  font-weight: 600;
 }
 
 /* ---------- Anfragen ---------- */
@@ -1132,6 +1348,16 @@ button.pick {
 
   .searchbar {
     max-width: 36rem;
+  }
+
+  .show-head {
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: 1.75rem;
+  }
+
+  .show-head .cover {
+    width: 100%;
+    align-self: start;
   }
 
   .hint {

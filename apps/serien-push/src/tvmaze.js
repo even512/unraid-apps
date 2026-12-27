@@ -76,6 +76,10 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^\d{2}:\d{2}$/;
 const str = (v, max = 300) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const int = (v) => (Number.isInteger(v) ? v : null);
+/** Genre-Liste aus Fremddaten: nur kurze Zeichenketten, hoechstens 10. */
+const genreList = (v) => (Array.isArray(v)
+  ? [...new Set(v.map((g) => str(g, 40)).filter(Boolean))].slice(0, 10)
+  : []);
 
 export function normalizeShow(raw) {
   const tvmazeId = int(raw?.id);
@@ -94,6 +98,7 @@ export function normalizeShow(raw) {
     posterUrl: imageUrl(raw.image?.medium ?? raw.image?.original ?? ''),
     tvdbId: tvdb && tvdb > 0 ? tvdb : null,
     imdbId: imdb,
+    genres: genreList(raw.genres),
     updated: int(raw.updated),
   };
 }

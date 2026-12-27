@@ -3,6 +3,7 @@
 import { createPlex } from './plex.js';
 import { createTvmaze } from './tvmaze.js';
 import { createTmdb } from './tmdb.js';
+import { createPlexHome } from './plex-home.js';
 import { UpstreamError } from './net.js';
 import { log } from './log.js';
 import { upsertPlexShows, showsToMatch, applyMatch, markUnmatched } from './shows.js';
@@ -13,12 +14,16 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 // Fehlerarten, bei denen TVmaze insgesamt nicht antwortet: Zuordnung abbrechen statt Serie fuer Serie scheitern
 const OUTAGE_KINDS = new Set(['network', 'timeout', 'server', 'rate_limited', 'auth']);
 
-/** Quellen aus der Konfiguration bauen (Tests koennen fetchImpl/sleep/minIntervalMs durchreichen). */
+/**
+ * Quellen aus der Konfiguration bauen (Tests koennen fetchImpl/sleep/minIntervalMs durchreichen).
+ * plexHome haelt die Token-Map der Plex-Profile: dasselbe Objekt muss an Routen und Jobs gehen.
+ */
 export function createSources(config, deps = {}) {
   return {
     plex: createPlex(config, deps.plex ?? deps),
     tvmaze: createTvmaze(config, deps.tvmaze ?? deps),
     tmdb: createTmdb(config, deps.tmdb ?? deps),
+    plexHome: createPlexHome(config, deps.plexHome ?? deps),
   };
 }
 

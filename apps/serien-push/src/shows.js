@@ -161,20 +161,25 @@ export function applyMatch(db, showId, tv, now = nowSec()) {
       `UPDATE shows SET tvmaze_id = ?, match_state = 'matched', match_checked_at = ?,
          summary = COALESCE(?, summary), premiered = COALESCE(?, premiered), status = COALESCE(?, status),
          language = COALESCE(?, language), network = COALESCE(?, network), poster_url = COALESCE(?, poster_url),
-         tvdb_id = COALESCE(?, tvdb_id), imdb_id = COALESCE(?, imdb_id)
+         tvdb_id = COALESCE(?, tvdb_id), imdb_id = COALESCE(?, imdb_id), genres = COALESCE(?, genres)
        WHERE id = ?`,
       tv.tvmazeId, now, tv.summary, tv.premiered, tv.status, tv.language, tv.network, tv.posterUrl,
-      tv.tvdbId, tv.imdbId, showId,
+      tv.tvdbId, tv.imdbId, tv.genres?.length ? JSON.stringify(tv.genres) : null, showId,
     );
     return { showId, merged: false, duplicate: false };
   });
 }
 
-/** Deutsche Anreicherung speichern (leere Werte bleiben NULL; Anzeige faellt dann auf TVmaze zurueck). */
-export function saveEnrichment(db, showId, { tmdbId, title, overview, posterUrl }) {
+/**
+ * Deutsche Anreicherung speichern (leere Werte bleiben NULL; Anzeige faellt dann auf TVmaze zurueck).
+ * genres: deutsche Genre-Liste (auch leer = "von TMDB geprueft"); undefined laesst genres_de unveraendert.
+ */
+export function saveEnrichment(db, showId, { tmdbId, title, overview, posterUrl, genres }) {
   db.run(
-    'UPDATE shows SET tmdb_id = ?, title_de = ?, summary_de = ?, poster_url_de = ? WHERE id = ?',
-    tmdbId, title ?? null, overview ?? null, posterUrl ?? null, showId,
+    `UPDATE shows SET tmdb_id = ?, title_de = ?, summary_de = ?, poster_url_de = ?,
+       genres_de = COALESCE(?, genres_de) WHERE id = ?`,
+    tmdbId, title ?? null, overview ?? null, posterUrl ?? null,
+    Array.isArray(genres) ? JSON.stringify(genres) : null, showId,
   );
 }
 
@@ -194,19 +199,19 @@ export function storeShowFull(db, data, { now = nowSec() } = {}) {
       d.run(
         `UPDATE shows SET title = CASE WHEN plex_rating_key IS NOT NULL THEN title ELSE ? END,
            summary = ?, premiered = ?, status = ?, language = ?, network = ?, poster_url = ?,
-           tvdb_id = COALESCE(?, tvdb_id), imdb_id = COALESCE(?, imdb_id),
+           tvdb_id = COALESCE(?, tvdb_id), imdb_id = COALESCE(?, imdb_id), genres = ?,
            tvmaze_updated = ?, fetched_at = ?, match_state = 'matched', updated_at = ?
          WHERE id = ?`,
         show.title, show.summary, show.premiered, show.status, show.language, show.network, show.posterUrl,
-        show.tvdbId, show.imdbId, show.updated, now, now, showId,
+        show.tvdbId, show.imdbId, JSON.stringify(show.genres ?? []), show.updated, now, now, showId,
       );
     } else {
       showId = d.get(
         `INSERT INTO shows (tvmaze_id, title, summary, premiered, status, language, network, poster_url,
-           tvdb_id, imdb_id, tvmaze_updated, fetched_at, match_state)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'matched') RETURNING id`,
+           tvdb_id, imdb_id, genres, tvmaze_updated, fetched_at, match_state)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'matched') RETURNING id`,
         show.tvmazeId, show.title, show.summary, show.premiered, show.status, show.language, show.network,
-        show.posterUrl, show.tvdbId, show.imdbId, show.updated, now,
+        show.posterUrl, show.tvdbId, show.imdbId, JSON.stringify(show.genres ?? []), show.updated, now,
       ).id;
     }
 

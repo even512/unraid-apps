@@ -62,12 +62,14 @@ export function createApp({ config, db = null, webDir = DEFAULT_WEB_DIR, sources
   const router = new Router();
   router.get('/health', () => jsonResponse({ ok: true }));
   if (db) {
-    registerPageRoutes(router, { config, db, pushAvailable: Boolean(push) });
-    registerAccountRoutes(router, { config, db });
-    registerApiRoutes(router, { config, db, sources: sources ?? createSources(config), jobs, pushAvailable: Boolean(push) });
+    // Ein Quellen-Objekt fuer alle Routen (und in start() auch fuer die Jobs): gemeinsame Token-Map der Plex-Profile
+    const src = sources ?? createSources(config);
+    registerPageRoutes(router, { config, db, sources: src, jobs, pushAvailable: Boolean(push) });
+    registerAccountRoutes(router, { config, db, sources: src, jobs });
+    registerApiRoutes(router, { config, db, sources: src, jobs, pushAvailable: Boolean(push) });
     registerPushRoutes(router, { config, db, push });
   } else {
-    router.get('/', () => htmlResponse(hintPage('Serien-Push', 'Das Portal ist gerade nicht bereit.')));
+    router.get('/', () => htmlResponse(hintPage('DropWatch', 'Das Portal ist gerade nicht bereit.')));
   }
   const statics = createStaticHandler(webDir);
   const closeHooks = [];
@@ -209,7 +211,7 @@ export async function start(env = process.env) {
   for (const p of config.problems) {
     log[p.level === 'error' ? 'error' : p.level === 'warn' ? 'warn' : 'info'](p.message, { code: p.code });
   }
-  log.info('Serien-Push startet', describeConfig(config));
+  log.info('DropWatch startet', describeConfig(config));
 
   let db;
   try {
@@ -232,7 +234,8 @@ export async function start(env = process.env) {
     return null;
   }
 
-  // Zeitplan (Sync, Erkennung, Sicherung, Aufraeumen) laeuft in jobs.js
+  // Zeitplan (Sync, Gesehen-Abgleich, Erkennung, Sicherung, Aufraeumen) laeuft in jobs.js.
+  // Dieselben Quellen (inkl. plexHome-Token-Map) bekommen Routen und Jobs.
   const sources = instrumentSources(db, createSources(config));
   const push = setupPush({ db, config });
   const jobs = createJobs({
@@ -251,7 +254,7 @@ export async function start(env = process.env) {
     process.exitCode = 1;
     return null;
   }
-  log.info('Serien-Push laeuft', { host, port: config.port });
+  log.info('DropWatch laeuft', { host, port: config.port });
   jobs.start();
   push?.delivery.kick(); // beim letzten Lauf liegengebliebene Ereignisse nachholen
 

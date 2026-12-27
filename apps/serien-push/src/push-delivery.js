@@ -226,7 +226,7 @@ export function createDelivery({ db, sender, now = nowSec }) {
     async sendTest(userId) {
       const subs = db.all('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?', userId);
       const payload = buildPayload({
-        title: 'Serien-Push', body: 'Benachrichtigungen funktionieren auf diesem Gerät.', url: '/', tag: 'test', ts: now(),
+        title: 'DropWatch', body: 'Benachrichtigungen funktionieren auf diesem Gerät.', url: '/', tag: 'test', ts: now(),
       });
       const results = await Promise.all(subs.map((s) => sendTo(s, payload, { ttl: 300, topic: 'test' })));
       const count = (...outcomes) => results.filter((r) => outcomes.includes(r.outcome)).length;

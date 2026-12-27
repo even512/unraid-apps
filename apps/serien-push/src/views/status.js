@@ -1,7 +1,7 @@
 // Verwaltung (Admin): Zustand der Quellen, Abgleiche, Einrichtung.
 import { html } from './html.js';
 import { renderPage } from './layout.js';
-import { whenLabel } from './format.js';
+import { whenLabel, nameOf } from './format.js';
 
 export const adminTabs = (active) => html`<nav class="subtabs" aria-label="Verwaltung">
 <a href="/admin/status"${active === 'status' ? html` aria-current="page"` : ''}>Zustand</a>
@@ -14,6 +14,7 @@ const SOURCES = [
 ];
 const JOBS = [
   ['plex', 'Serien aus Plex abgleichen'],
+  ['watched', 'Gesehen-Status aus Plex holen'],
   ['tvmaze', 'Nach neuen Terminen schauen'],
   ['aired', 'Erschienene Folgen melden'],
   ['refresh', 'Neu hinzugefügte Serien laden'],
@@ -52,6 +53,14 @@ function jobRow([id, name], job, when, plexConfigured) {
   return row('good', name, '', `Erledigt ${when(job.lastOk ?? job.lastRun)}.`);
 }
 
+function watchedRow(w, when) {
+  const name = nameOf(w);
+  const what = `Plex-Profil ${w.profileTitle}`;
+  const last = w.syncedAt ? `Zuletzt abgeglichen ${when(w.syncedAt)}.` : 'Noch nicht abgeglichen.';
+  if (w.error) return row('bad', name, what, `${w.error}. ${last}`);
+  return row(w.syncedAt ? 'good' : 'idle', name, what, last);
+}
+
 export function statusPage({ shell, status, counts, unmatched, problems, untrustedProxy, pushAvailable, now, tz }) {
   const when = (ts) => whenLabel(ts, { now, tz });
   const hints = problems
@@ -77,6 +86,8 @@ ${hints.length ? html`<section class="hint" aria-labelledby="hinweise"><div><h2 
 <ul class="states">${SOURCES.map((s) => sourceRow(s, status.sources[s[0]], when))}</ul></section>
 <section aria-labelledby="ablauf"><h2 id="ablauf">Letzte Abgleiche</h2>
 <ul class="states">${JOBS.map((j) => jobRow(j, status.jobs[j[0]], when, status.sources.plex.configured))}</ul></section></div>
+${status.watched?.length ? html`<section aria-labelledby="gesehen"><h2 id="gesehen">Gesehen-Status</h2>
+<ul class="states">${status.watched.map((w) => watchedRow(w, when))}</ul></section>` : ''}
 ${unmatched.length ? html`<section aria-labelledby="ohne"><h2 id="ohne">Ohne Termine</h2>
 <p>Zu diesen Serien in Plex wurde kein Eintrag bei TVmaze gefunden. Sie lassen sich deshalb nicht verfolgen. Meist hilft es, in Plex die Zuordnung der Serie zu korrigieren.</p>
 <ul class="plain">${unmatched.map((s) => html`<li>${s.title}${s.year ? ` (${s.year})` : ''}</li>`)}</ul></section>` : ''}`,

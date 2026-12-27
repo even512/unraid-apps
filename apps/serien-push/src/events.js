@@ -176,18 +176,27 @@ export function upcoming(db, { now = nowSec(), tz = 'Europe/Berlin', days = 60 }
     if (r.release_at !== null && (g.releaseAt === null || r.release_at < g.releaseAt)) g.releaseAt = r.release_at;
     g.episodes.push({ id: r.tvmaze_id, number: r.number, name: r.name });
   }
+  // Staffelstart: lokaler Termin der ersten Folge (release_at), sonst premiere_date (US-Datum).
+  // Weiteres Abfragefenster, weil der lokale Termin um einen Tag vom premiere_date abweichen kann.
   const seasons = db.all(
     `SELECT se.number, se.premiere_date, se.episode_order, s.id AS show_id,
-            COALESCE(s.title_de, s.title) AS show_title, COALESCE(s.poster_url_de, s.poster_url) AS poster_url
+            COALESCE(s.title_de, s.title) AS show_title, COALESCE(s.poster_url_de, s.poster_url) AS poster_url,
+            (SELECT e.release_at FROM episodes e
+              WHERE e.show_id = se.show_id AND e.season = se.number AND e.release_at IS NOT NULL
+                AND e.type IN ('regular', 'significant_special')
+              ORDER BY e.number IS NULL, e.number, e.release_at LIMIT 1) AS first_release_at
        FROM seasons se
        JOIN watchlist w ON w.show_id = se.show_id
        JOIN shows s ON s.id = se.show_id
       WHERE se.premiere_date >= ? AND se.premiere_date <= ?`,
-    today, endDate,
+    addDays(today, -2), addDays(endDate, 2),
   ).map((r) => ({
-    type: 'season_start', date: r.premiere_date, releaseAt: null, season: r.number, episodeOrder: r.episode_order,
+    type: 'season_start',
+    date: r.first_release_at !== null ? localDate(r.first_release_at, tz) : r.premiere_date,
+    releaseAt: r.first_release_at,
+    season: r.number, episodeOrder: r.episode_order,
     show: { id: r.show_id, title: r.show_title, posterUrl: r.poster_url },
-  }));
+  })).filter((i) => i.date >= today && i.date <= endDate && (i.releaseAt === null || i.releaseAt > now));
   return [...groups.values(), ...seasons].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
     || (a.type === b.type ? 0 : a.type === 'season_start' ? -1 : 1)
     || (a.releaseAt ?? 0) - (b.releaseAt ?? 0));

@@ -1,6 +1,9 @@
 // Seiten (HTML) fuer Start, Serien, Anfragen und Admin-Zustand. Nur Lesen; Aktionen laufen ueber /api.
 import { requireUser, requireAdmin } from '../auth.js';
-import { htmlResponse, redirect } from '../http/util.js';
+import { HttpError, htmlResponse, redirect } from '../http/util.js';
+import { progressByShow, withFeedWatched } from '../watched.js';
+import { getShowDetail, createShowLoader } from '../show-detail.js';
+import { showPage } from '../views/show.js';
 import { listFeed, upcoming } from '../events.js';
 import { listWatchlist, listPlexShows } from '../watchlist.js';
 import { listRequests, SEARCH_MAX } from '../requests.js';
@@ -13,18 +16,22 @@ import { buildShell } from './shell.js';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-export function registerPageRoutes(router, { config, db, pushAvailable = false }) {
+export function registerPageRoutes(router, { config, db, sources, pushAvailable = false }) {
   const { tz } = config;
   const shellFor = (session, active) => buildShell({ db, config }, session, active);
+  const loader = createShowLoader({ db, config, sources });
 
   router.get('/', (ctx) => {
     const s = requireUser(ctx);
     const now = nowSec();
+    const feed = listFeed(db, s.user.id, { limit: 50 });
+    const watchlist = listWatchlist(db, { now, tz });
     return htmlResponse(homePage({
       shell: shellFor(s, 'start'),
-      feed: listFeed(db, s.user.id, { limit: 50 }),
+      feed: { ...feed, events: withFeedWatched(db, s.user.id, feed.events) },
       upcoming: upcoming(db, { now, tz }),
-      watchlist: listWatchlist(db, { now, tz }),
+      watchlist,
+      progress: progressByShow(db, s.user.id, { now, showIds: watchlist.map((w) => w.id) }),
       now,
       tz,
     }));
@@ -38,6 +45,18 @@ export function registerPageRoutes(router, { config, db, pushAvailable = false }
       plexConfigured: config.plexConfigured,
       plexOk: readStatus(db, config).sources.plex.ok,
     }));
+  });
+
+  router.get('/serie/:id', async (ctx) => {
+    const s = requireUser(ctx);
+    if (!/^[1-9]\d{0,9}$/.test(ctx.params.id)) throw new HttpError(404, 'ungueltige Serien-ID');
+    const id = Number(ctx.params.id);
+    // Nur Serien ausserhalb der Watchlist werden hier nachgeladen; ohne Ereignisse und Meldungen
+    const { notice } = await loader.ensureEpisodes(id);
+    const now = nowSec();
+    const show = getShowDetail(db, id, { userId: s.user.id, now, tz });
+    if (!show) throw new HttpError(404, 'keine Serie');
+    return htmlResponse(showPage({ shell: shellFor(s, 'serien'), show, notice, now, tz }));
   });
 
   router.get('/anfragen', (ctx) => {

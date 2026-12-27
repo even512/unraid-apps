@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/even512/unraid-apps</Support>
   <Project>https://github.com/even512/unraid-apps</Project>
-  <Overview>Serien-Push: Web-App mit Push-Nachrichten aufs Handy, sobald eine Serie der gemeinsamen Watchlist eine neue Folge, eine neue Staffel oder einen Starttermin hat. Gedacht für den Betrieb hinter einem Reverse-Proxy mit https. Der Container startet kurz als root, übergibt den Datenordner an nobody:users und legt dann alle Rechte ab.</Overview>
+  <Overview>DropWatch (serien-push): Web-App mit Push-Nachrichten aufs Handy, sobald eine Serie der gemeinsamen Watchlist eine neue Folge, eine neue Staffel oder einen Starttermin hat. Gedacht für den Betrieb hinter einem Reverse-Proxy mit https. Der Container startet kurz als root, übergibt den Datenordner an nobody:users und legt dann alle Rechte ab.</Overview>
   <Category>MediaApp:Video Tools:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL/>

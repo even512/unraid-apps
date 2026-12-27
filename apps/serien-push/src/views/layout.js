@@ -34,7 +34,7 @@ export function renderPage({ title, body, shell = null, narrow = false }) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0c1517">
 ${shell ? html`<meta name="csrf-token" content="${shell.csrf}">` : ''}
-<title>${title} – Serien-Push</title>
+<title>${title} – DropWatch</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
@@ -43,7 +43,7 @@ ${shell ? html`<meta name="csrf-token" content="${shell.csrf}">` : ''}
 </head>
 <body${nav ? html` class="has-tabs"` : ''}>
 <a class="skip" href="#inhalt">Zum Inhalt</a>
-${shell ? html`<header class="top"><div class="top-inner"><a class="brand" href="/"><img src="/icons/icon-192.png" alt="" width="32" height="32">Serien-Push</a>${nav}</div></header>` : ''}
+${shell ? html`<header class="top"><div class="top-inner"><a class="brand" href="/"><img src="/icons/icon-192.png" alt="" width="32" height="32">DropWatch</a>${nav}</div></header>` : ''}
 <main id="inhalt" class="${narrow ? 'page narrow' : 'page'}" tabindex="-1">
 ${body}
 </main>

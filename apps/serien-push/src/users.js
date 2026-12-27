@@ -48,6 +48,9 @@ function publicUser(row) {
     disabled: row.disabled === 1,
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at,
+    // verknuepftes Plex-Home-Profil (null = keins); Tokens stehen nie in der DB
+    plexHomeUserId: row.plex_home_user_id ?? null,
+    plexHomeTitle: row.plex_home_title ?? null,
   };
 }
 
