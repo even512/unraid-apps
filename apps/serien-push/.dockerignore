@@ -1,0 +1,8 @@
+# Nur das, was das Image braucht; alles andere bleibt draussen
+*
+!package.json
+!src
+**/.env*
+**/data
+**/*.sqlite*
+**/vapid*

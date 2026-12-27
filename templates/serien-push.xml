@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>claude-serien-push</Name>
+  <Repository>even512/serien-push:latest</Repository>
+  <Registry>https://hub.docker.com/r/even512/serien-push</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell/>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/even512/unraid-apps</Support>
+  <Project>https://github.com/even512/unraid-apps</Project>
+  <Overview>Serien-Push: Web-App mit Push-Nachrichten aufs Handy, sobald eine Serie der gemeinsamen Watchlist eine neue Folge, eine neue Staffel oder einen Starttermin hat. Gedacht für den Betrieb hinter einem Reverse-Proxy mit https. Der Container startet kurz als root, übergibt den Datenordner an nobody:users und legt dann alle Rechte ab.</Overview>
+  <Category>MediaApp:Video Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <TemplateURL/>
+  <Icon>https://raw.githubusercontent.com/even512/unraid-apps/main/icons/serien-push.png</Icon>
+  <ExtraParams>--security-opt=no-new-privileges --cap-drop=ALL --pids-limit=128 --memory=256m --cpus=1 --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Config Name="Web-Port" Target="8080" Default="8092" Mode="tcp" Description="Port für den Reverse-Proxy" Type="Port" Display="always" Required="true" Mask="false">8092</Config>
+  <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/claude-serien-push" Mode="rw" Description="Datenbank, Sicherungen und Push-Schlüssel. Ganzen Ordner sichern." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/claude-serien-push</Config>
+  <Config Name="BASE_URL" Target="BASE_URL" Default="" Mode="" Description="Öffentliche https-Adresse des Portals, genau wie im Browser" Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="PLEX_URL" Target="PLEX_URL" Default="" Mode="" Description="Adresse von Plex im Heimnetz, zum Beispiel http://PLEX-IP:32400" Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="PLEX_TOKEN" Target="PLEX_TOKEN" Default="" Mode="" Description="Plex-Token (geheim)" Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="TMDB_TOKEN" Target="TMDB_TOKEN" Default="" Mode="" Description="TMDB Read Access Token (geheim, optional). Ohne ihn bleiben Titel englisch." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="TRUSTED_PROXY" Target="TRUSTED_PROXY" Default="" Mode="" Description="IP des Reverse-Proxys. Die Verwaltung im Portal nennt die richtige Adresse." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="ADMIN_USER" Target="ADMIN_USER" Default="" Mode="" Description="Erster Admin, nur beim allerersten Start. Danach leeren." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="ADMIN_PASSWORD" Target="ADMIN_PASSWORD" Default="" Mode="" Description="Passwort des ersten Admins, mindestens 10 Zeichen. Danach leeren." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="RELEASE_HOUR" Target="RELEASE_HOUR" Default="9" Mode="" Description="Stunde (0 bis 23) für Folgen ohne Uhrzeit" Type="Variable" Display="always" Required="false" Mask="false">9</Config>
+  <Config Name="TZ" Target="TZ" Default="Europe/Berlin" Mode="" Description="Zeitzone" Type="Variable" Display="always" Required="false" Mask="false">Europe/Berlin</Config>
+  <Config Name="Konsole" Target="net.unraid.docker.shell" Default="sh" Mode="" Description="Shell fuer die Konsole (fest, ueberschreibt das Image-Label)" Type="Label" Display="always-hide" Required="false" Mask="false">sh</Config>
+  <Config Name="Tailscale-WebUI aus" Target="net.unraid.docker.tailscale.webui" Default="" Mode="" Description="Leer, ueberschreibt ein Image-Label" Type="Label" Display="always-hide" Required="false" Mask="false"></Config>
+  <Config Name="Tailscale-Hostname aus" Target="net.unraid.docker.tailscale.hostname" Default="" Mode="" Description="Leer, ueberschreibt ein Image-Label" Type="Label" Display="always-hide" Required="false" Mask="false"></Config>
+</Container>
