@@ -1,9 +1,14 @@
 # unraid-apps
 
-> **Wichtig, Prüfer geändert (Dezember 2026): Skript in User Scripts neu einfügen!**
-> Der eingebettete Prüfer in `unraid/sync-templates.sh` ist deutlich strenger geworden (Pflicht-Härtungszeile,
-> nur noch ein Path, Pflicht-Labels, Repository mit Tag/Digest). Kopiere den kompletten aktuellen Inhalt von
-> `unraid/sync-templates.sh` in dein User Script (Schritt 4 unten). Bis dahin prüft Unraid noch nach den alten Regeln.
+> **Wichtig: Skript in User Scripts neu einfügen!** Kopiere den kompletten aktuellen Inhalt von
+> `unraid/sync-templates.sh` in dein User Script (Schritt 4 unten) und klicke einmal „Run Script“.
+> Die alte Fassung legt Vorlagen als `claude-<name>.xml` ab. Unraid nimmt bei Update/Bearbeiten die erste
+> passende Datei, also die leere Vorlage statt `my-claude-<name>.xml`: **alle Variablen sind weg.**
+> Neu heißen Vorlagen `neu-claude-<name>.xml` und verschwinden, sobald `my-claude-<name>.xml` existiert.
+> Danach im Docker-Tab einmal **„Check for Updates“** klicken (Unraid merkt sich den Vorlagenpfad), erst dann **„Edit“**.
+> **Werte zurückholen:** Sie stehen meist noch in `my-claude-<name>.xml`, solange niemand das leere Formular
+> mit „Apply“ gespeichert hat.
+> Nebenbei gilt damit auch der strengere Prüfer (Härtungszeile, ein Path, Pflicht-Labels, Tag/Digest).
 
 Claude baut Docker-Dienste fertig und liefert sie aus. Auf Unraid erscheinen sie als normale
 Container im Docker-Tab, und du klickst nur noch „Apply“. Claude hat dafür **keinen** Zugriff auf Unraid,
@@ -25,9 +30,10 @@ Steht im Log `WARNUNG TESTMODUS`, ist ein Testschalter gesetzt. Auf Unraid darf 
 - `apps/<name>/` mit `Dockerfile` (jedes `FROM` mit `@sha256:`-Digest, kein `ADD http…`, kein `curl|sh`),
   `.dockerignore` und Code. Push auf `main` baut `even512/<name>:latest` und `:sha-<kurz>`.
 - `templates/<name>.xml` anlegen (Vorlage: `templates/hello.xml`, `<Name>` muss `claude-<name>` sein) und `<name>` in `templates/index.txt` eintragen.
-- Auf Unraid: *Add Container* → `claude-<name>` wählen → Secrets eintragen → *Apply*.
-  Bereits angelegte Container (`my-*.xml`) werden vom Sync nie überschrieben.
-- Dienst zurückziehen: Namen aus `templates/index.txt` streichen. Der Sync löscht dann `claude-<name>.xml`
+- Auf Unraid: *Add Container* → `neu-claude-<name>` wählen → Secrets eintragen → *Apply*.
+  Die Vorlage liegt als `neu-claude-<name>.xml` bereit. `my-*.xml` fasst der Sync nie an; existiert
+  `my-claude-<name>.xml` (nicht leer), entfernt er die Vorlage beim nächsten Lauf.
+- Dienst zurückziehen: Namen aus `templates/index.txt` streichen. Der Sync löscht dann `neu-claude-<name>.xml`
   (nie `my-*.xml`; ein schon angelegter Container läuft unverändert weiter).
 
 ## Was Templates dürfen (Allowlist)
