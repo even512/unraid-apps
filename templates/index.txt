@@ -2,3 +2,4 @@ hello
 snake
 hotelzimmer
 serien-push
+even-code-server
