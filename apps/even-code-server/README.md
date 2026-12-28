@@ -13,7 +13,8 @@ node scripts/public-server.mjs                 # legt alles für das Image nach 
 docker build dist/server-image -t even-code
 ```
 
-Veröffentlicht wird nur dieser Ordner, nie der Quellstand oder seine Historie.
+Veröffentlicht wird nur dieser Ordner, nie der Quellstand oder seine Historie. Die Lizenzen der fremden Pakete
+liegen im Image unter `/app/THIRD-PARTY-LICENSES.txt`.
 
 ## Betrieb
 

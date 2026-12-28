@@ -1,0 +1,207 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Seite</title>
+<!--
+  Leerer Rahmen für fremde Webseiten. Er läuft ohne eigenen Ursprung (`sandbox`) und kommt weder an die App noch an ihre
+  Schlüssel; was er darf, legt der Server mit dem Kopf in `server/src/frame.ts` fest. Der Inhalt kommt einmal per
+  `postMessage` aus `mobile/src/results/build-page.ts`.
+
+  WebRTC kennt keine CSP und fragte im Heimnetz an. Deshalb verschwindet es hier, und Trusted Types verhindern den einzigen
+  Weg, es sich zurückzuholen: ein eigenes Dokument über `srcdoc`. Jede Änderung hier braucht `mobile/test/frame.mjs`.
+-->
+<script>
+  (() => {
+    'use strict';
+    if (!globalThis.trustedTypes) return;
+    const { apply } = Reflect;
+    const { toLowerCase, includes } = String.prototype;
+    /** Nur Wege, die ein Stück HTML als Ganzes nehmen. `document.write` setzt Teile zusammen, die einzeln harmlos aussehen. */
+    const WHOLE = {
+      __proto__: null,
+      'Element innerHTML': true,
+      'Element outerHTML': true,
+      'Element insertAdjacentHTML': true,
+      'Element setHTMLUnsafe': true,
+      'ShadowRoot innerHTML': true,
+      'ShadowRoot setHTMLUnsafe': true,
+      'Document parseHTMLUnsafe': true,
+      'DOMParser parseFromString': true,
+      'Range createContextualFragment': true,
+    };
+    /** Das erste Schreiben ist die Seite selbst, aus ihr hat die App `srcdoc` entfernt. */
+    let first = true;
+    trustedTypes.createPolicy('default', {
+      createScript: (text) => text,
+      createScriptURL: (url) => url,
+      createHTML: (html, _type, sink) => {
+        const text = apply(toLowerCase, html, []);
+        const refused = apply(includes, text, ['srcdoc']) || apply(includes, text, ['<!entity']) || !(first || WHOLE[sink]);
+        first = false;
+        return refused ? null : html;
+      },
+    });
+    for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceTransport', 'RTCDtlsTransport', 'WebTransport', 'XSLTProcessor']) {
+      delete globalThis[name];
+    }
+
+    const receive = (event) => {
+      if (event.source !== parent) return;
+      removeEventListener('message', receive);
+      show(event.data);
+    };
+    addEventListener('message', receive);
+
+    /**
+     * `targets`: Pfade anderer Seiten, die der Chat kennt → Nummer, die wir der App beim Antippen nennen.
+     * `parts`: Dateien der Seite; `mark` + Nummer + `-` steht in Texten für ihre Adresse. `names`: Pfad → Nummer.
+     * `policy`: zusätzliche CSP, die nur enger machen kann.
+     */
+    function show({ html, page, parts, names, targets, mark, policy }) {
+      const token = new RegExp(`${mark}(\\d+)-`, 'g');
+      const urls = new Map();
+      const fill = (text) => text.replace(token, (_, number) => urlOf(Number(number)));
+      function urlOf(number) {
+        const known = urls.get(number);
+        if (known !== undefined) return known;
+        // Stylesheets, die sich gegenseitig einbinden
+        urls.set(number, 'data:,');
+        const { type, data } = parts[number];
+        const url = URL.createObjectURL(new Blob([typeof data === 'string' ? fill(data) : data], { type }));
+        urls.set(number, url);
+        return url;
+      }
+
+      /** Nummer der Datei hinter einem Verweis, den erst ein Skript gesetzt hat. */
+      const base = `https://seite.invalid/${page.split('/').map(encodeURIComponent).join('/')}`;
+      const folder = page.slice(0, page.lastIndexOf('/') + 1);
+      const own = new URL(location.href).origin;
+      function find(ref, list = names) {
+        if (typeof ref !== 'string' || ref === '' || /^(?:blob:|data:|#|\/\/)/.test(ref) || !URL.canParse(ref, base)) return undefined;
+        const url = new URL(ref, base);
+        if (url.origin !== 'https://seite.invalid' && url.origin !== own) return undefined;
+        let path = url.pathname.slice(1);
+        try {
+          path = decodeURIComponent(path);
+        } catch {
+          // Wörtlich gemeint.
+        }
+        return list[path] ?? list[folder + path];
+      }
+      const local = (ref) => {
+        const number = find(ref);
+        return number === undefined ? undefined : urlOf(number);
+      };
+
+      standIns(find, (number) => parts[number], fill, local);
+      if (policy) {
+        const meta = document.createElement('meta');
+        meta.httpEquiv = 'Content-Security-Policy';
+        meta.content = policy;
+        document.head.append(meta);
+      }
+      const content = fill(html);
+      document.open();
+      watch(local, (ref) => find(ref, targets));
+      document.write(content);
+      document.close();
+    }
+
+    /** Was ohne eigenen Ursprung fehlt oder einen Fehler wirft, an dem viele Seiten scheitern. */
+    function standIns(find, partOf, fill, local) {
+      const define = (target, name, value) => {
+        try {
+          Object.defineProperty(target, name, { configurable: true, ...value });
+        } catch {
+          // Dann eben ohne.
+        }
+      };
+      class Memory {
+        getItem(key) {
+          return Object.hasOwn(this, key) ? String(this[key]) : null;
+        }
+        setItem(key, value) {
+          this[key] = String(value);
+        }
+        removeItem(key) {
+          delete this[key];
+        }
+        clear() {
+          for (const key of Object.keys(this)) delete this[key];
+        }
+        key(index) {
+          return Object.keys(this)[index] ?? null;
+        }
+        get length() {
+          return Object.keys(this).length;
+        }
+      }
+      for (const name of ['localStorage', 'sessionStorage']) define(globalThis, name, { value: new Memory() });
+      define(document, 'cookie', { get: () => '', set: () => {} });
+      history.pushState = history.replaceState = () => {};
+
+      const load = globalThis.fetch;
+      globalThis.fetch = (input, init) => {
+        const number = find(input instanceof Request ? input.url : String(input));
+        if (number === undefined) return load(input, init);
+        const { type, data } = partOf(number);
+        return Promise.resolve(new Response(typeof data === 'string' ? fill(data) : data, { headers: { 'content-type': type } }));
+      };
+      // Bilder für eine Zeichenfläche und Töne hängen oft gar nicht im Dokument.
+      for (const { prototype } of [HTMLImageElement, HTMLMediaElement]) {
+        const { get, set } = Object.getOwnPropertyDescriptor(prototype, 'src');
+        define(prototype, 'src', {
+          get,
+          set(value) {
+            apply(set, this, [local(String(value)) ?? value]);
+          },
+        });
+      }
+    }
+
+    /** Verweise, die erst Skripte einfügen, und Tippen auf andere Seiten. */
+    function watch(local, targetOf) {
+      const ATTRIBUTES = ['src', 'href', 'poster', 'style'];
+      const fix = (element) => {
+        if (/^(?:a|area)$/i.test(element.localName)) return;
+        for (const name of ATTRIBUTES) {
+          const value = element.getAttribute(name);
+          if (!value) continue;
+          const next =
+            name === 'style'
+              ? value.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g, (whole, _quote, ref) => {
+                  const url = local(ref);
+                  return url === undefined ? whole : `url(${url})`;
+                })
+              : local(value);
+          if (next !== undefined && next !== value) element.setAttribute(name, next);
+        }
+      };
+      new MutationObserver((changes) => {
+        for (const { type, target, addedNodes } of changes) {
+          if (type === 'attributes') fix(target);
+          for (const node of addedNodes) {
+            if (!(node instanceof Element)) continue;
+            fix(node);
+            for (const inner of node.querySelectorAll('[src],[href],[poster],[style]')) fix(inner);
+          }
+        }
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ATTRIBUTES });
+
+      addEventListener('click', (event) => {
+        const link = event.target instanceof Element ? event.target.closest('a[href], area[href]') : null;
+        const href = link?.getAttribute('href')?.trim() ?? '#';
+        if (event.defaultPrevented || href.startsWith('#') || /^javascript:/i.test(href)) return;
+        event.preventDefault();
+        const target = targetOf(href);
+        if (event.isTrusted && target !== undefined) return parent.postMessage(target, '*');
+        const note = document.createElement('div');
+        note.setAttribute('role', 'status');
+        note.style.cssText =
+          'all:initial;position:fixed;z-index:2147483647;left:16px;right:16px;bottom:16px;padding:12px 14px;border-radius:8px;background:#222;color:#fff;font:15px/21px system-ui;text-align:center';
+        note.textContent = 'Dieser Link führt hier nicht weiter.';
+        document.documentElement.append(note);
+        setTimeout(() => note.remove(), 3000);
+      });
+    }
+  })();
+</script>

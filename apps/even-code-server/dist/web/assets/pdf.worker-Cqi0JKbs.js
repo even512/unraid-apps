@@ -1,0 +1,1 @@
+function e(e){return new Worker(`/assets/pdf.worker-C_yvTxeI.js`,{name:e?.name})}export{e as default};
