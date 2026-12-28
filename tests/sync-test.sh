@@ -34,6 +34,10 @@ mk_valid other
 mk_valid has-my
 mk_valid linked
 mk_valid evil
+mk_valid empty-my
+mk_valid dir-my
+mk_valid link-my
+mk_valid odd-old
 sed -i 's|<Privileged>false</Privileged>|<Privileged>true</Privileged>|' "$SRC/templates/evil.xml"
 # Datei mit Pfad-Trick-Name existiert im Quellordner, darf aber nie gelesen werden.
 mkdir -p "$SRC/etc"
@@ -41,7 +45,7 @@ cp "$SRC/templates/good.xml" "$SRC/etc/passwd.xml"
 cp "$SRC/templates/good.xml" "$SRC/templates/..xml"
 cp "$SRC/templates/good.xml" "$SRC/templates/-bad.xml"
 
-printf '%s\r\n' good other has-my linked evil '../etc/passwd' 'Bad_Name' 'a b' '..' '/abs' 'good;touch x' '-bad' > "$SRC/templates/index.txt"
+printf '%s\r\n' good other has-my linked evil empty-my dir-my link-my odd-old '../etc/passwd' 'Bad_Name' 'a b' '..' '/abs' 'good;touch x' '-bad' > "$SRC/templates/index.txt"
 printf '\033[31mrot\033[0m\n# Kommentar\n\nmissing\n' >> "$SRC/templates/index.txt"
 
 # Vorhandene Dateien im Ziel.
@@ -50,12 +54,32 @@ echo 'FREMD' > "$DST/foreign.xml"
 echo 'MEINE2' > "$DST/my-claude-has-my.xml"
 echo 'MEINE3' > "$DST/my-claude-gone.xml"
 echo 'ALT' > "$DST/claude-good.xml"
+# my-Datei vorhanden: alte und neue Vorlage müssen weg.
+echo 'LEERE-VORLAGE' > "$DST/claude-has-my.xml"
+echo 'LEERE-VORLAGE' > "$DST/neu-claude-has-my.xml"
+# my-Datei leer, Ordner oder Symlink: nichts löschen, nichts überschreiben.
+: > "$DST/my-claude-empty-my.xml"
+mkdir "$DST/my-claude-dir-my.xml"
+echo 'AUSSEN3' > "$T/outside3.txt"
+ln -s "$T/outside3.txt" "$DST/my-claude-link-my.xml"
+for n in empty-my dir-my link-my; do
+  echo 'ALT-BLEIBT' > "$DST/claude-$n.xml"
+  echo 'NEU-BLEIBT' > "$DST/neu-claude-$n.xml"
+done
+# my-Datei vorhanden, alte Vorlage ist ein Symlink, neue ein Ordner.
+echo 'MEINE4' > "$DST/my-claude-odd-old.xml"
+echo 'AUSSEN4' > "$T/outside4.txt"
+ln -s "$T/outside4.txt" "$DST/claude-odd-old.xml"
+mkdir "$DST/neu-claude-odd-old.xml"
+# Download schlägt fehl: die alte Vorlage bleibt.
+echo 'ALT-MISSING' > "$DST/claude-missing.xml"
 echo 'BEHALTEN' > "$DST/claude-evil.xml"
 echo 'ZURUECKGEZOGEN' > "$DST/claude-gone.xml"
 echo 'FREMDNAME' > "$DST/claude-Fremd_Name.xml"
 mkdir "$DST/claude-ordner.xml"
 echo 'AUSSEN' > "$T/outside.txt"
-ln -s "$T/outside.txt" "$DST/claude-linked.xml"
+ln -s "$T/outside.txt" "$DST/neu-claude-linked.xml"
+echo 'ALT-LINKED' > "$DST/claude-linked.xml"
 # Reste abgebrochener Läufe: nur reguläre Dateien mit exaktem mktemp-Muster werden entfernt.
 echo 'REST' > "$DST/.claude-good.Ab12Cd"
 echo 'KEINREST' > "$DST/.claude-good.toolong7"
@@ -69,12 +93,29 @@ set -e
 show "$LOG"
 
 assert "Exit-Code 1 bei Ablehnungen" test "$RC" -eq 1
-assert "gültiges Template ersetzt alte Fassung" cmp -s "$SRC/templates/good.xml" "$DST/claude-good.xml"
-assert "neues gültiges Template wird angelegt" cmp -s "$SRC/templates/other.xml" "$DST/claude-other.xml"
+assert "Umstieg: gültiges Template liegt unter neuem Namen" cmp -s "$SRC/templates/good.xml" "$DST/neu-claude-good.xml"
+assert "Umstieg: alte claude-good.xml entfernt" test ! -e "$DST/claude-good.xml"
+assert "neues gültiges Template wird angelegt" cmp -s "$SRC/templates/other.xml" "$DST/neu-claude-other.xml"
 assert "my-*.xml unverändert" test "$(cat "$DST/my-foo.xml")" = 'MEINE'
 assert "fremde Datei unverändert" test "$(cat "$DST/foreign.xml")" = 'FREMD'
 assert "vorhandene my-claude-<name>.xml unverändert" test "$(cat "$DST/my-claude-has-my.xml")" = 'MEINE2'
-assert "kein claude-has-my.xml angelegt" test ! -e "$DST/claude-has-my.xml"
+assert "my vorhanden: alte Vorlage entfernt" test ! -e "$DST/claude-has-my.xml"
+assert "my vorhanden: neue Vorlage entfernt" test ! -e "$DST/neu-claude-has-my.xml"
+assert "my vorhanden: Entfernen steht im Log" grep -qF 'entfernt: neu-claude-has-my.xml' <<< "$LOG"
+for n in empty-my dir-my link-my; do
+  assert "$n: alte Vorlage bleibt" test "$(cat "$DST/claude-$n.xml")" = 'ALT-BLEIBT'
+  assert "$n: Vorlage nicht überschrieben" test "$(cat "$DST/neu-claude-$n.xml")" = 'NEU-BLEIBT'
+  assert "$n: wird gemeldet" grep -qF "übersprungen: $n (my-claude-$n.xml ist leer" <<< "$LOG"
+done
+assert "leere my-Datei bleibt" test -f "$DST/my-claude-empty-my.xml"
+assert "my-Ordner bleibt" test -d "$DST/my-claude-dir-my.xml"
+assert "my-Symlink bleibt" test -L "$DST/my-claude-link-my.xml"
+assert "my-Symlink-Ziel unverändert" test "$(cat "$T/outside3.txt")" = 'AUSSEN3'
+assert "alte Vorlage als Symlink: Link entfernt" test ! -L "$DST/claude-odd-old.xml"
+assert "alte Vorlage als Symlink: Ziel unverändert" test "$(cat "$T/outside4.txt")" = 'AUSSEN4'
+assert "Ordner neu-claude-odd-old.xml bleibt" test -d "$DST/neu-claude-odd-old.xml"
+assert "abgelehnt (Symlink-Ziel): alte Vorlage bleibt" test "$(cat "$DST/claude-linked.xml")" = 'ALT-LINKED'
+assert "Download-Fehler: alte Vorlage bleibt" test "$(cat "$DST/claude-missing.xml")" = 'ALT-MISSING'
 assert "abgelehntes Template überschreibt nichts" test "$(cat "$DST/claude-evil.xml")" = 'BEHALTEN'
 assert "Symlink-Ziel wird nicht beschrieben" test "$(cat "$T/outside.txt")" = 'AUSSEN'
 assert "Ablehnung steht im Log" grep -q 'ABGELEHNT: evil' <<< "$LOG"
@@ -106,19 +147,19 @@ assert "S7: claude-<ungültiger Name>.xml bleibt" test "$(cat "$DST/claude-Fremd
 assert "S7: Ordner claude-ordner.xml bleibt" test -d "$DST/claude-ordner.xml"
 assert "S7: abgelehntes, aber gelistetes Template bleibt" test -e "$DST/claude-evil.xml"
 assert "kein neuer Temp-Rest im Ziel" test -z "$(find "$DST" -name '.claude-*' ! -name '.claude-good.toolong7' ! -name '.claude-sym.Zz99Yy')"
-EXPECTED="claude-gone.xml claude-good.xml claude-evil.xml claude-linked.xml claude-other.xml claude-Fremd_Name.xml claude-ordner.xml foreign.xml my-claude-has-my.xml my-claude-gone.xml my-foo.xml .claude-good.toolong7 .claude-sym.Zz99Yy"
+EXPECTED="claude-gone.xml neu-claude-good.xml claude-evil.xml claude-linked.xml neu-claude-linked.xml neu-claude-other.xml claude-Fremd_Name.xml claude-ordner.xml claude-missing.xml claude-empty-my.xml claude-dir-my.xml claude-link-my.xml neu-claude-empty-my.xml neu-claude-dir-my.xml neu-claude-link-my.xml neu-claude-odd-old.xml my-claude-empty-my.xml my-claude-dir-my.xml my-claude-link-my.xml my-claude-odd-old.xml foreign.xml my-claude-has-my.xml my-claude-gone.xml my-foo.xml .claude-good.toolong7 .claude-sym.Zz99Yy"
 ACTUAL="$(ls -A "$DST" | sort | tr '\n' ' ')"
 WANT="$(printf '%s\n' $EXPECTED | sort | tr '\n' ' ')"
 assert "Zielordner enthält genau die erwarteten Dateien" test "$ACTUAL" = "$WANT"
 assert "nichts außerhalb des Zielordners angelegt" test "$(ls -A "$T" | sort | tr '
-' ' ')" = "dst outside.txt outside2.txt src sync.lock "
+' ' ')" = "dst outside.txt outside2.txt outside3.txt outside4.txt src sync.lock "
 
 # Zweiter Lauf: nichts ändert sich (idempotent).
 set +e
 LOG2="$(SYNC_SOURCE_DIR="$SRC" TEMPLATES_DIR="$DST" bash "$SYNC" 2>&1)"
 set -e
 assert "zweiter Lauf meldet 'unverändert'" grep -q 'unverändert: good' <<< "$LOG2"
-assert "zweiter Lauf lässt Inhalt gleich" cmp -s "$SRC/templates/good.xml" "$DST/claude-good.xml"
+assert "zweiter Lauf lässt Inhalt gleich" cmp -s "$SRC/templates/good.xml" "$DST/neu-claude-good.xml"
 
 # Ohne Quelle (index fehlt): Abbruch, nichts verändert.
 set +e
@@ -127,7 +168,7 @@ RC3=$?
 set -e
 assert "fehlende index.txt bricht mit Fehler ab" test "$RC3" -ne 0
 assert "Abbruch ändert nichts" test "$(cat "$DST/my-foo.xml")" = 'MEINE'
-assert "Abbruch entfernt keine Templates" test -e "$DST/claude-other.xml"
+assert "Abbruch entfernt keine Templates" test -e "$DST/neu-claude-other.xml"
 
 # S1: Prüfer-Stub mit Exit 0 ohne Ausgabe (bzw. falscher Ausgabe) -> fail-closed, nichts geschrieben.
 for variant in leer falsch exit1; do
@@ -201,6 +242,9 @@ mkdir -p "$SRC3/templates" "$DST3"
 sed "s/hello/good/g" "$FIX/valid-hello.xml" > "$SRC3/templates/good.xml"
 printf 'good\n# Kommentar\n' > "$SRC3/templates/index.txt"
 echo 'ZURUECKGEZOGEN' > "$DST3/claude-gone.xml"
+echo 'ZURUECKGEZOGEN' > "$DST3/neu-claude-gone.xml"
+echo 'FREMDNAME' > "$DST3/neu-claude-Fremd_Name.xml"
+mkdir "$DST3/neu-claude-ordner.xml"
 echo 'MEINE3' > "$DST3/my-claude-gone.xml"
 echo 'FREMDNAME' > "$DST3/claude-Fremd_Name.xml"
 mkdir "$DST3/claude-ordner.xml"
@@ -210,6 +254,9 @@ RC8=$?
 set -e
 assert "S7: fehlerfreier Lauf Exit 0" test "$RC8" -eq 0
 assert "S7: claude-gone.xml im Sauberlauf entfernt" test ! -e "$DST3/claude-gone.xml"
+assert "S7: neu-claude-gone.xml im Sauberlauf entfernt" test ! -e "$DST3/neu-claude-gone.xml"
+assert "S7: neu-claude-<ungültiger Name>.xml bleibt" test "$(cat "$DST3/neu-claude-Fremd_Name.xml")" = 'FREMDNAME'
+assert "S7: Ordner neu-claude-ordner.xml bleibt" test -d "$DST3/neu-claude-ordner.xml"
 assert "S7: Entfernung steht im Log" grep -q 'entfernt: claude-gone.xml' <<< "$LOG8"
 assert "S7: my-claude-gone.xml bleibt" test "$(cat "$DST3/my-claude-gone.xml")" = 'MEINE3'
 assert "S7: claude-<ungültiger Name>.xml bleibt" test "$(cat "$DST3/claude-Fremd_Name.xml")" = 'FREMDNAME'
@@ -228,11 +275,13 @@ for variant in leer kommentar ungueltig; do
   esac
   echo 'ZURUECKGEZOGEN' > "$D8/claude-gone.xml"
   echo 'ZWEI' > "$D8/claude-zwei.xml"
+  echo 'DREI' > "$D8/neu-claude-drei.xml"
   set +e
   LOG9="$(SYNC_SOURCE_DIR="$S8" TEMPLATES_DIR="$D8" bash "$SYNC" 2>&1)"
   set -e
   assert "S7 ($variant): claude-gone.xml bleibt" test "$(cat "$D8/claude-gone.xml")" = 'ZURUECKGEZOGEN'
   assert "S7 ($variant): claude-zwei.xml bleibt" test "$(cat "$D8/claude-zwei.xml")" = 'ZWEI'
+  assert "S7 ($variant): neu-claude-drei.xml bleibt" test "$(cat "$D8/neu-claude-drei.xml")" = 'DREI'
   assert "S7 ($variant): Überspringen im Log gemeldet" grep -q 'Löschen übersprungen' <<< "$LOG9"
   assert "S7 ($variant): nichts 'entfernt'" test -z "$(grep 'entfernt: claude-' <<< "$LOG9" || true)"
 done
@@ -246,7 +295,27 @@ RC10=$?
 set -e
 show "$LOG10"
 assert "S4: Deadline 008 (führende Null) läuft sauber durch" test "$RC10" -eq 0
-assert "S4: Deadline 008 schreibt das Template" cmp -s "$SRC3/templates/good.xml" "$D10/claude-good.xml"
+assert "S4: Deadline 008 schreibt das Template" cmp -s "$SRC3/templates/good.xml" "$D10/neu-claude-good.xml"
+
+# Umstieg bei unveränderter neuer Vorlage: die alte Datei wird trotzdem entfernt.
+echo 'ALT' > "$D10/claude-good.xml"
+LOG11="$(SYNC_SOURCE_DIR="$SRC3" TEMPLATES_DIR="$D10" bash "$SYNC" 2>&1)"
+assert "Umstieg (unverändert): gemeldet" grep -q 'unverändert: good' <<< "$LOG11"
+assert "Umstieg (unverändert): alte Datei entfernt" test ! -e "$D10/claude-good.xml"
+assert "Umstieg (unverändert): neue Datei bleibt" cmp -s "$SRC3/templates/good.xml" "$D10/neu-claude-good.xml"
+
+# Reihenfolge wie in dockerMan getUserTemplate(): natürlich sortiert ohne Groß/Klein, erste Datei gewinnt.
+first_of() {
+  php -r '$a = array_slice($argv, 1); array_multisort($a, SORT_NATURAL | SORT_FLAG_CASE); echo $a[0];' -- "$@"
+}
+assert "Sortierung: my- kommt vor neu-" test "$(first_of neu-claude-good.xml my-claude-good.xml)" = 'my-claude-good.xml'
+assert "Sortierung: alter Name käme vor my- (Ursache)" test "$(first_of my-claude-good.xml claude-good.xml)" = 'claude-good.xml'
+
+# Unraid speichert die Werte in my-claude-<name>.xml: der nächste Lauf räumt die Vorlage weg.
+echo 'WERTE' > "$D10/my-claude-good.xml"
+SYNC_SOURCE_DIR="$SRC3" TEMPLATES_DIR="$D10" bash "$SYNC" >/dev/null 2>&1
+assert "nach dem Anlegen bleibt nur die my-Datei" test "$(ls -A "$D10")" = 'my-claude-good.xml'
+assert "my-Datei unverändert" test "$(cat "$D10/my-claude-good.xml")" = 'WERTE'
 
 echo
 echo "$pass bestanden, $fail fehlgeschlagen"

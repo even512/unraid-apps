@@ -2,8 +2,11 @@
 # unraid-apps: Sync-Skript für das Unraid-Plugin "User Scripts" (läuft als root, stündlich).
 # Lädt templates/index.txt und die dort genannten Templates von GitHub, prüft jedes
 # Template selbst (eingebetteter Prüfer, PHP) und legt nur bestandene als
-# claude-<name>.xml in templates-user ab. Steht ein Name nicht mehr in index.txt, wird seine
-# claude-<name>.xml entfernt. Eigene Dateien (my-*.xml u. a.) fasst es nie an.
+# neu-claude-<name>.xml in templates-user ab. Unraid nimmt bei Update/Bearbeiten die erste Datei mit
+# passendem <Name> (natürlich sortiert): Die Vorlage muss hinter my-claude-<name>.xml sortieren, sonst
+# gehen die eingetragenen Variablen verloren. Sobald my-claude-<name>.xml existiert, wird die Vorlage
+# entfernt; ebenso die Datei nach altem Muster claude-<name>.xml. Steht ein Name nicht mehr in
+# index.txt, werden seine Vorlagen entfernt. Eigene Dateien (my-*.xml u. a.) fasst es nie an.
 # Dieses Skript wird in User Scripts eingefügt; ändert sich der Prüfer, muss es neu eingefügt werden.
 # Der Prüfer unten ist aus unraid/validate-template.php erzeugt (tools/embed-validator.sh).
 set -euo pipefail
@@ -544,6 +547,21 @@ fetch() {
   [ "$(wc -c < "$dest")" -le "$MAX_BYTES" ]
 }
 
+# remove_own <Datei> <Grund>: entfernt eine vom Sync angelegte Vorlage. Nur reguläre Dateien oder
+# der Symlink selbst, nie Ordner.
+remove_own() {
+  local f="$1" why="$2"
+  if [ ! -L "$f" ] && [ ! -f "$f" ]; then
+    return 0
+  fi
+  if rm -f -- "$f"; then
+    log "entfernt: ${f##*/} ($why)"
+  else
+    log "FEHLER: ${f##*/} nicht entfernbar"
+    failures=$((failures + 1))
+  fi
+}
+
 mkdir -p "$TEMPLATES_DIR"
 
 # Reste abgebrochener Läufe (mktemp-Dateien .claude-<name>.XXXXXX) entfernen: nur reguläre Dateien, enges Muster.
@@ -592,10 +610,18 @@ while IFS= read -r line || [ -n "$line" ]; do
   fi
   name="$line"
   listed[$name]=1
-  target="$TEMPLATES_DIR/claude-$name.xml"
+  target="$TEMPLATES_DIR/neu-claude-$name.xml"
+  old="$TEMPLATES_DIR/claude-$name.xml"
+  mine="$TEMPLATES_DIR/my-claude-$name.xml"
 
-  if [ -e "$TEMPLATES_DIR/my-claude-$name.xml" ]; then
-    log "übersprungen: $name (my-claude-$name.xml existiert, wird nie überschrieben)"
+  if [ -e "$mine" ] || [ -L "$mine" ]; then
+    if [ -f "$mine" ] && [ ! -L "$mine" ] && [ -s "$mine" ]; then
+      log "übersprungen: $name (my-claude-$name.xml existiert, keine Vorlage nötig)"
+      remove_own "$target" "my-claude-$name.xml existiert"
+      remove_own "$old" "my-claude-$name.xml existiert"
+    else
+      log "übersprungen: $name (my-claude-$name.xml ist leer oder keine reguläre Datei - nichts gelöscht, bitte prüfen)"
+    fi
     continue
   fi
   if [ -L "$target" ]; then
@@ -622,6 +648,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   fi
   if [ -f "$target" ] && cmp -s "$WORK/$name.xml" "$target"; then
     log "unverändert: $name"
+    remove_own "$old" "alter Dateiname"
     continue
   fi
   if ! tmp="$(mktemp "$TEMPLATES_DIR/.claude-$name.XXXXXX")"; then
@@ -635,33 +662,30 @@ while IFS= read -r line || [ -n "$line" ]; do
     failures=$((failures + 1))
     continue
   fi
-  log "aktualisiert: $name -> claude-$name.xml"
+  log "aktualisiert: $name -> neu-claude-$name.xml"
+  remove_own "$old" "alter Dateiname"
 done < "$WORK/index.txt"
 check_deadline
 
-# Zurückgezogene Templates entfernen: claude-<name>.xml, deren Name nicht mehr in index.txt steht.
-# Nur claude-*.xml (reguläre Dateien oder Symlinks, nie Ordner), nie my-*.xml.
+# Zurückgezogene Templates entfernen: neu-claude-<name>.xml und claude-<name>.xml, deren Name nicht mehr
+# in index.txt steht. Nur diese beiden Muster (reguläre Dateien oder Symlinks, nie Ordner), nie my-*.xml.
 # Fail-safe: Gelöscht wird nur nach einem fehlerfreien Lauf mit mindestens einem gültigen Namen und ohne
 # ungültige Zeile in index.txt. Eine leere, kaputte oder abgeschnittene Liste löscht nie etwas.
 if [ "$failures" -eq 0 ] && [ "$overflow" -eq 0 ] && [ "$invalid_names" -eq 0 ] && [ "${#listed[@]}" -gt 0 ]; then
-  for f in "$TEMPLATES_DIR"/claude-*.xml; do
+  for f in "$TEMPLATES_DIR"/claude-*.xml "$TEMPLATES_DIR"/neu-claude-*.xml; do
     if [ -L "$f" ]; then
       :
     elif [ ! -f "$f" ]; then
       continue
     fi
     b="${f##*/}"
-    n="${b#claude-}"
+    n="${b#neu-}"
+    n="${n#claude-}"
     n="${n%.xml}"
     if ! [[ "$n" =~ $NAME_RE ]] || [ -n "${listed[$n]+x}" ]; then
       continue
     fi
-    if rm -f -- "$f"; then
-      log "entfernt: claude-$n.xml (nicht mehr in index.txt)"
-    else
-      log "FEHLER: claude-$n.xml nicht entfernbar"
-      failures=$((failures + 1))
-    fi
+    remove_own "$f" "nicht mehr in index.txt"
   done
 else
   log "Löschen übersprungen: Lauf mit Fehlern ($failures), ungültigen Zeilen ($invalid_names) oder ohne gültigen Eintrag (${#listed[@]}) - zurückgezogene Templates bleiben liegen."
