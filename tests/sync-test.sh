@@ -75,6 +75,8 @@ mkdir "$DST/neu-claude-odd-old.xml"
 echo 'ALT-MISSING' > "$DST/claude-missing.xml"
 echo 'BEHALTEN' > "$DST/claude-evil.xml"
 echo 'ZURUECKGEZOGEN' > "$DST/claude-gone.xml"
+echo 'ZURUECKGEZOGEN' > "$DST/neu-claude-gone.xml"
+echo 'ZURUECKGEZOGEN' > "$DST/claude-lost.xml"
 echo 'FREMDNAME' > "$DST/claude-Fremd_Name.xml"
 mkdir "$DST/claude-ordner.xml"
 echo 'AUSSEN' > "$T/outside.txt"
@@ -137,7 +139,9 @@ assert "S5: Datei außerhalb des Musters bleibt" test "$(cat "$DST/.claude-good.
 assert "S5: Symlink mit Muster bleibt" test -L "$DST/.claude-sym.Zz99Yy"
 assert "S5: Symlink-Ziel unverändert" test "$(cat "$T/outside2.txt")" = 'AUSSEN2'
 # S7: zurückgezogene Templates
-assert "S7: Lauf mit Fehlern löscht nichts (claude-gone.xml bleibt)" test "$(cat "$DST/claude-gone.xml")" = 'ZURUECKGEZOGEN'
+assert "S7: Lauf mit Fehlern löscht nichts (claude-lost.xml bleibt)" test "$(cat "$DST/claude-lost.xml")" = 'ZURUECKGEZOGEN'
+assert "my vorhanden, nicht gelistet, Fehlerlauf: alte Vorlage entfernt" test ! -e "$DST/claude-gone.xml"
+assert "my vorhanden, nicht gelistet, Fehlerlauf: neue Vorlage entfernt" test ! -e "$DST/neu-claude-gone.xml"
 assert "S7: kein 'entfernt' im Log bei Fehlerlauf" test -z "$(grep -F '(nicht mehr in index.txt)' <<< "$LOG" || true)"
 assert "S7: Überspringen des Löschens steht im Log" grep -q 'Löschen übersprungen' <<< "$LOG"
 assert "S6: SYNC_LOCK_FILE gemeldet" grep -q 'WARNUNG TESTMODUS: SYNC_LOCK_FILE' <<< "$LOG"
@@ -147,7 +151,7 @@ assert "S7: claude-<ungültiger Name>.xml bleibt" test "$(cat "$DST/claude-Fremd
 assert "S7: Ordner claude-ordner.xml bleibt" test -d "$DST/claude-ordner.xml"
 assert "S7: abgelehntes, aber gelistetes Template bleibt" test -e "$DST/claude-evil.xml"
 assert "kein neuer Temp-Rest im Ziel" test -z "$(find "$DST" -name '.claude-*' ! -name '.claude-good.toolong7' ! -name '.claude-sym.Zz99Yy')"
-EXPECTED="claude-gone.xml neu-claude-good.xml claude-evil.xml claude-linked.xml neu-claude-linked.xml neu-claude-other.xml claude-Fremd_Name.xml claude-ordner.xml claude-missing.xml claude-empty-my.xml claude-dir-my.xml claude-link-my.xml neu-claude-empty-my.xml neu-claude-dir-my.xml neu-claude-link-my.xml neu-claude-odd-old.xml my-claude-empty-my.xml my-claude-dir-my.xml my-claude-link-my.xml my-claude-odd-old.xml foreign.xml my-claude-has-my.xml my-claude-gone.xml my-foo.xml .claude-good.toolong7 .claude-sym.Zz99Yy"
+EXPECTED="claude-lost.xml neu-claude-good.xml claude-evil.xml claude-linked.xml neu-claude-linked.xml neu-claude-other.xml claude-Fremd_Name.xml claude-ordner.xml claude-missing.xml claude-empty-my.xml claude-dir-my.xml claude-link-my.xml neu-claude-empty-my.xml neu-claude-dir-my.xml neu-claude-link-my.xml neu-claude-odd-old.xml my-claude-empty-my.xml my-claude-dir-my.xml my-claude-link-my.xml my-claude-odd-old.xml foreign.xml my-claude-has-my.xml my-claude-gone.xml my-foo.xml .claude-good.toolong7 .claude-sym.Zz99Yy"
 ACTUAL="$(ls -A "$DST" | sort | tr '\n' ' ')"
 WANT="$(printf '%s\n' $EXPECTED | sort | tr '\n' ' ')"
 assert "Zielordner enthält genau die erwarteten Dateien" test "$ACTUAL" = "$WANT"
@@ -243,6 +247,8 @@ sed "s/hello/good/g" "$FIX/valid-hello.xml" > "$SRC3/templates/good.xml"
 printf 'good\n# Kommentar\n' > "$SRC3/templates/index.txt"
 echo 'ZURUECKGEZOGEN' > "$DST3/claude-gone.xml"
 echo 'ZURUECKGEZOGEN' > "$DST3/neu-claude-gone.xml"
+echo 'ZURUECKGEZOGEN' > "$DST3/claude-lost.xml"
+echo 'ZURUECKGEZOGEN' > "$DST3/neu-claude-lost.xml"
 echo 'FREMDNAME' > "$DST3/neu-claude-Fremd_Name.xml"
 mkdir "$DST3/neu-claude-ordner.xml"
 echo 'MEINE3' > "$DST3/my-claude-gone.xml"
@@ -253,11 +259,13 @@ LOG8="$(SYNC_SOURCE_DIR="$SRC3" TEMPLATES_DIR="$DST3" bash "$SYNC" 2>&1)"
 RC8=$?
 set -e
 assert "S7: fehlerfreier Lauf Exit 0" test "$RC8" -eq 0
-assert "S7: claude-gone.xml im Sauberlauf entfernt" test ! -e "$DST3/claude-gone.xml"
-assert "S7: neu-claude-gone.xml im Sauberlauf entfernt" test ! -e "$DST3/neu-claude-gone.xml"
+assert "S7: claude-gone.xml (mit my) entfernt" test ! -e "$DST3/claude-gone.xml"
+assert "S7: neu-claude-gone.xml (mit my) entfernt" test ! -e "$DST3/neu-claude-gone.xml"
+assert "S7: claude-lost.xml im Sauberlauf entfernt" test ! -e "$DST3/claude-lost.xml"
+assert "S7: neu-claude-lost.xml im Sauberlauf entfernt" test ! -e "$DST3/neu-claude-lost.xml"
 assert "S7: neu-claude-<ungültiger Name>.xml bleibt" test "$(cat "$DST3/neu-claude-Fremd_Name.xml")" = 'FREMDNAME'
 assert "S7: Ordner neu-claude-ordner.xml bleibt" test -d "$DST3/neu-claude-ordner.xml"
-assert "S7: Entfernung steht im Log" grep -q 'entfernt: claude-gone.xml' <<< "$LOG8"
+assert "S7: Entfernung steht im Log" grep -qF 'entfernt: claude-lost.xml (nicht mehr in index.txt)' <<< "$LOG8"
 assert "S7: my-claude-gone.xml bleibt" test "$(cat "$DST3/my-claude-gone.xml")" = 'MEINE3'
 assert "S7: claude-<ungültiger Name>.xml bleibt" test "$(cat "$DST3/claude-Fremd_Name.xml")" = 'FREMDNAME'
 assert "S7: Ordner claude-ordner.xml bleibt" test -d "$DST3/claude-ordner.xml"
@@ -317,6 +325,31 @@ echo 'WERTE' > "$D10/my-claude-good.xml"
 SYNC_SOURCE_DIR="$SRC3" TEMPLATES_DIR="$D10" bash "$SYNC" >/dev/null 2>&1
 assert "nach dem Anlegen bleibt nur die my-Datei" test "$(ls -A "$D10")" = 'my-claude-good.xml'
 assert "my-Datei unverändert" test "$(cat "$D10/my-claude-good.xml")" = 'WERTE'
+
+# Ohne Internet (index.txt nicht ladbar) wird neben der my-Datei trotzdem aufgeräumt.
+echo 'ALT' > "$D10/claude-good.xml"
+echo 'NEU' > "$D10/neu-claude-good.xml"
+echo 'ANDERE' > "$D10/neu-claude-other.xml"
+set +e
+SYNC_SOURCE_DIR="$T/leer" TEMPLATES_DIR="$D10" bash "$SYNC" >/dev/null 2>&1
+RC12=$?
+set -e
+assert "offline: Abbruch mit Fehler" test "$RC12" -ne 0
+assert "offline: Vorlagen neben my-Datei entfernt" test ! -e "$D10/claude-good.xml" -a ! -e "$D10/neu-claude-good.xml"
+assert "offline: Vorlage ohne my-Datei bleibt" test "$(cat "$D10/neu-claude-other.xml")" = 'ANDERE'
+
+# Ziel ist ein Ordner: ablehnen, nichts löschen, nichts hineinschreiben.
+D13="$T/dst-dirtarget"
+mkdir -p "$D13/neu-claude-good.xml"
+echo 'ALT' > "$D13/claude-good.xml"
+set +e
+LOG13="$(SYNC_SOURCE_DIR="$SRC3" TEMPLATES_DIR="$D13" bash "$SYNC" 2>&1)"
+RC13=$?
+set -e
+assert "Ordner als Ziel: Exit 1" test "$RC13" -eq 1
+assert "Ordner als Ziel: abgelehnt" grep -q 'ABGELEHNT: good (Zieldatei' <<< "$LOG13"
+assert "Ordner als Ziel: alte Vorlage bleibt" test "$(cat "$D13/claude-good.xml")" = 'ALT'
+assert "Ordner als Ziel: Ordner bleibt leer" test -z "$(ls -A "$D13/neu-claude-good.xml")"
 
 echo
 echo "$pass bestanden, $fail fehlgeschlagen"

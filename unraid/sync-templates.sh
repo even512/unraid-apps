@@ -4,8 +4,8 @@
 # Template selbst (eingebetteter Prüfer, PHP) und legt nur bestandene als
 # neu-claude-<name>.xml in templates-user ab. Unraid nimmt bei Update/Bearbeiten die erste Datei mit
 # passendem <Name> (natürlich sortiert): Die Vorlage muss hinter my-claude-<name>.xml sortieren, sonst
-# gehen die eingetragenen Variablen verloren. Sobald my-claude-<name>.xml existiert, wird die Vorlage
-# entfernt; ebenso die Datei nach altem Muster claude-<name>.xml. Steht ein Name nicht mehr in
+# gehen die eingetragenen Variablen verloren. Sobald my-claude-<name>.xml existiert (nicht leer), werden
+# neu-claude-<name>.xml und claude-<name>.xml als erstes entfernt, auch ohne Internet. Steht ein Name nicht mehr in
 # index.txt, werden seine Vorlagen entfernt. Eigene Dateien (my-*.xml u. a.) fasst es nie an.
 # Dieses Skript wird in User Scripts eingefügt; ändert sich der Prüfer, muss es neu eingefügt werden.
 # Der Prüfer unten ist aus unraid/validate-template.php erzeugt (tools/embed-validator.sh).
@@ -578,6 +578,24 @@ for f in "$TEMPLATES_DIR"/.claude-*.??????; do
   fi
 done
 
+failures=0
+
+# Vorlagen neben einer eigenen my-Datei entfernen: vor jedem Download und unabhängig von index.txt,
+# damit es auch ohne Internet, bei zurückgezogenen Diensten und bei anderen Fehlern wirkt.
+for f in "$TEMPLATES_DIR"/my-claude-*.xml; do
+  if [ ! -f "$f" ] || [ -L "$f" ] || [ ! -s "$f" ]; then
+    continue
+  fi
+  b="${f##*/}"
+  n="${b#my-claude-}"
+  n="${n%.xml}"
+  if ! [[ "$n" =~ $NAME_RE ]]; then
+    continue
+  fi
+  remove_own "$TEMPLATES_DIR/neu-claude-$n.xml" "$b existiert"
+  remove_own "$TEMPLATES_DIR/claude-$n.xml" "$b existiert"
+done
+
 check_deadline
 if ! fetch "templates/index.txt" "$WORK/index.txt"; then
   log "FEHLER: templates/index.txt nicht ladbar - Sync abgebrochen."
@@ -585,7 +603,6 @@ if ! fetch "templates/index.txt" "$WORK/index.txt"; then
 fi
 
 declare -A listed=()
-failures=0
 invalid_names=0
 entries=0
 overflow=0
@@ -617,8 +634,6 @@ while IFS= read -r line || [ -n "$line" ]; do
   if [ -e "$mine" ] || [ -L "$mine" ]; then
     if [ -f "$mine" ] && [ ! -L "$mine" ] && [ -s "$mine" ]; then
       log "übersprungen: $name (my-claude-$name.xml existiert, keine Vorlage nötig)"
-      remove_own "$target" "my-claude-$name.xml existiert"
-      remove_own "$old" "my-claude-$name.xml existiert"
     else
       log "übersprungen: $name (my-claude-$name.xml ist leer oder keine reguläre Datei - nichts gelöscht, bitte prüfen)"
     fi
@@ -626,6 +641,11 @@ while IFS= read -r line || [ -n "$line" ]; do
   fi
   if [ -L "$target" ]; then
     log "ABGELEHNT: $name (Zieldatei ist ein Symlink)"
+    failures=$((failures + 1))
+    continue
+  fi
+  if [ -e "$target" ] && [ ! -f "$target" ]; then
+    log "ABGELEHNT: $name (Zieldatei neu-claude-$name.xml ist keine reguläre Datei)"
     failures=$((failures + 1))
     continue
   fi
