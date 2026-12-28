@@ -306,6 +306,7 @@ assert "Umstieg (unverändert): neue Datei bleibt" cmp -s "$SRC3/templates/good.
 
 # Reihenfolge wie in dockerMan getUserTemplate(): natürlich sortiert ohne Groß/Klein, erste Datei gewinnt.
 first_of() {
+  # shellcheck disable=SC2016  # PHP-Variablen, die Shell soll nichts einsetzen
   php -r '$a = array_slice($argv, 1); array_multisort($a, SORT_NATURAL | SORT_FLAG_CASE); echo $a[0];' -- "$@"
 }
 assert "Sortierung: my- kommt vor neu-" test "$(first_of neu-claude-good.xml my-claude-good.xml)" = 'my-claude-good.xml'
