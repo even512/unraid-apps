@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>claude-even-code-server</Name>
+  <Repository>even512/even-code-server:latest</Repository>
+  <Registry>https://hub.docker.com/r/even512/even-code-server</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell/>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/even512/unraid-apps</Support>
+  <Project>https://github.com/even512/unraid-apps</Project>
+  <Overview>EveN_Code Server: verbindet das Handy mit den PCs, auf denen EveN_Code läuft, und liefert die Handy-App aus. Inhalte sind zwischen Handy und PC verschlüsselt, Chats werden hier nicht gespeichert. Nur für Heimnetz und VPN gedacht, hinter einem Reverse-Proxy mit https. Den Code für den ersten PC zeigt das Protokoll des Containers.</Overview>
+  <Category>Tools:Utilities Productivity:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <TemplateURL/>
+  <Icon>https://raw.githubusercontent.com/even512/unraid-apps/main/icons/even-code-server.png</Icon>
+  <ExtraParams>--security-opt=no-new-privileges --cap-drop=ALL --pids-limit=128 --memory=256m --cpus=1 --read-only</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Config Name="Web-Port" Target="8080" Default="8093" Mode="tcp" Description="Port für den Reverse-Proxy" Type="Port" Display="always" Required="true" Mask="false">8093</Config>
+  <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/claude-even-code-server" Mode="rw" Description="Gekoppelte Geräte und Schlüssel für Meldungen. Ganzen Ordner sichern." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/claude-even-code-server</Config>
+  <Config Name="BASE_URL" Target="BASE_URL" Default="" Mode="" Description="https-Adresse, die Handy und PCs benutzen, genau wie im Browser" Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="TRUSTED_PROXY" Target="TRUSTED_PROXY" Default="" Mode="" Description="IP des Reverse-Proxys. Kann leer bleiben, das Protokoll nennt nach der ersten Verbindung die richtige Adresse." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="TZ" Target="TZ" Default="Europe/Berlin" Mode="" Description="Zeitzone" Type="Variable" Display="always" Required="false" Mask="false">Europe/Berlin</Config>
+  <Config Name="Konsole" Target="net.unraid.docker.shell" Default="sh" Mode="" Description="Shell fuer die Konsole (fest, ueberschreibt das Image-Label)" Type="Label" Display="always-hide" Required="false" Mask="false">sh</Config>
+  <Config Name="Tailscale-WebUI aus" Target="net.unraid.docker.tailscale.webui" Default="" Mode="" Description="Leer, ueberschreibt ein Image-Label" Type="Label" Display="always-hide" Required="false" Mask="false"></Config>
+  <Config Name="Tailscale-Hostname aus" Target="net.unraid.docker.tailscale.hostname" Default="" Mode="" Description="Leer, ueberschreibt ein Image-Label" Type="Label" Display="always-hide" Required="false" Mask="false"></Config>
+</Container>
