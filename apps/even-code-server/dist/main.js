@@ -10665,6 +10665,34 @@ function pushSender(keys, contact, request = fetch, pauseMs = RETRY_AFTER_MS) {
 		return outcome === "retry" ? "failed" : outcome;
 	};
 }
+// server/src/frame.ts
+var FRAME_PATH = "/rahmen.html";
+/** `online`: Von https-Adressen laden; welche genau, engt die Seite selbst vor dem Schreiben ein. Abfragen bleiben gesperrt. */
+function frameHeaders(online) {
+	const net = online ? " https:" : "";
+	return {
+		"content-security-policy": [
+			"sandbox allow-scripts",
+			"default-src 'none'",
+			`script-src 'unsafe-inline' 'unsafe-eval' blob:${net}`,
+			`style-src 'unsafe-inline' blob: data:${net}`,
+			`img-src blob: data:${net}`,
+			`font-src blob: data:${net}`,
+			`media-src blob: data:${net}`,
+			"worker-src blob:",
+			"connect-src 'none'",
+			"frame-src 'none'",
+			"form-action 'none'",
+			"base-uri 'none'",
+			"require-trusted-types-for 'script'",
+			"trusted-types default",
+			"frame-ancestors 'self'"
+		].join("; "),
+		"permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-read=(), clipboard-write=(), display-capture=(), fullscreen=()",
+		"x-dns-prefetch-control": "off",
+		"cache-control": "no-store"
+	};
+}
 // server/src/web.ts
 /** Liefert die Web-App aus. Alle Dateien liegen im Speicher; aus einer Anfrage entsteht nie ein Pfad. */
 var TYPES = {
@@ -10674,6 +10702,7 @@ var TYPES = {
 	".png": "image/png",
 	".svg": "image/svg+xml",
 	".woff2": "font/woff2",
+	".bcmap": "application/octet-stream",
 	".webmanifest": "application/manifest+json"
 };
 var PACKED = /* @__PURE__ */ new Set([
@@ -10722,6 +10751,7 @@ function securityHeaders(baseUrl) {
 			`connect-src 'self'${baseUrl ? ` ${baseUrl.protocol === "https:" ? "wss" : "ws"}://${baseUrl.host}` : ""}`,
 			"manifest-src 'self'",
 			"worker-src 'self'",
+			...baseUrl ? [`frame-src ${baseUrl.origin}${FRAME_PATH}`] : [],
 			"base-uri 'none'",
 			"form-action 'none'",
 			"frame-ancestors 'none'"
@@ -10734,7 +10764,7 @@ function securityHeaders(baseUrl) {
 	};
 }
 function serveFile(files, request, response) {
-	const path = (request.url ?? "/").split("?", 1)[0] ?? "/";
+	const [path = "/", query] = (request.url ?? "/").split("?", 2);
 	const file = files.get(path === "/index.html" ? "/" : path);
 	if (!file) {
 		sendText(request, response, 404, files.size === 0 ? "Die Web-App fehlt in diesem Image." : "Nicht gefunden.");
@@ -10744,6 +10774,7 @@ function serveFile(files, request, response) {
 	const content = packed ?? file.content;
 	response.writeHead(200, {
 		...file.headers,
+		...path === "/rahmen.html" && frameHeaders(query === "netz"),
 		...packed && { "content-encoding": "gzip" },
 		"content-length": content.length
 	});
