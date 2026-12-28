@@ -138,7 +138,7 @@ assert "S5: Symlink mit Muster bleibt" test -L "$DST/.claude-sym.Zz99Yy"
 assert "S5: Symlink-Ziel unverändert" test "$(cat "$T/outside2.txt")" = 'AUSSEN2'
 # S7: zurückgezogene Templates
 assert "S7: Lauf mit Fehlern löscht nichts (claude-gone.xml bleibt)" test "$(cat "$DST/claude-gone.xml")" = 'ZURUECKGEZOGEN'
-assert "S7: kein 'entfernt' im Log bei Fehlerlauf" test -z "$(grep 'entfernt: claude-' <<< "$LOG" || true)"
+assert "S7: kein 'entfernt' im Log bei Fehlerlauf" test -z "$(grep -F '(nicht mehr in index.txt)' <<< "$LOG" || true)"
 assert "S7: Überspringen des Löschens steht im Log" grep -q 'Löschen übersprungen' <<< "$LOG"
 assert "S6: SYNC_LOCK_FILE gemeldet" grep -q 'WARNUNG TESTMODUS: SYNC_LOCK_FILE' <<< "$LOG"
 assert "Sperrdatei-Standard ist /var/run/claude-sync.lock" grep -qF "LOCK_FILE='/var/run/claude-sync.lock'" "$SYNC"
@@ -283,7 +283,7 @@ for variant in leer kommentar ungueltig; do
   assert "S7 ($variant): claude-zwei.xml bleibt" test "$(cat "$D8/claude-zwei.xml")" = 'ZWEI'
   assert "S7 ($variant): neu-claude-drei.xml bleibt" test "$(cat "$D8/neu-claude-drei.xml")" = 'DREI'
   assert "S7 ($variant): Überspringen im Log gemeldet" grep -q 'Löschen übersprungen' <<< "$LOG9"
-  assert "S7 ($variant): nichts 'entfernt'" test -z "$(grep 'entfernt: claude-' <<< "$LOG9" || true)"
+  assert "S7 ($variant): nichts 'entfernt'" test -z "$(grep -F '(nicht mehr in index.txt)' <<< "$LOG9" || true)"
 done
 
 # S4: SYNC_DEADLINE_SECONDS mit führender Null (008 ist als Oktal ungültig) wird dezimal gelesen.
