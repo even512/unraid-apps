@@ -1,6 +1,6 @@
 # Basis: Docker Hub library/node:24-alpine (Node 24.24.0), Index-Digest mit linux/amd64.
 # Ermittelt am 27.12.2026 ueber registry-1.docker.io/v2/library/node/manifests/24-alpine.
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 
 # Keine Abhaengigkeiten, kein npm install. tzdata ist nicht noetig: Node bringt ICU samt Zeitzonen mit.
 # UV_USE_IO_URING=0: io_uring wuerde den Rechtewechsel in entry.js nicht mitmachen.
