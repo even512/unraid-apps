@@ -5655,6 +5655,8 @@ var LINK_VERSIONS = {
 var MAX_LINK_MESSAGE_BYTES = 1048576;
 var PAIRING_CODE_TTL_MS = 6e5;
 var PAIRING_OFFER_TTL_MS = 3e5;
+/** So lange hält der Vermittler eine Aufnahme über die Zentrale offen. */
+var JOIN_TTL_MS = 6e4;
 /** Alle Fehler des Vermittlers und der Prüfungen in diesem Paket, mit Text für die Oberfläche. */
 var LINK_ERRORS = {
 	invalid: "Die Nachricht ist ungültig.",
@@ -5677,6 +5679,7 @@ var LINK_ERRORS = {
 	/** Zwei Entfernungen widersprechen sich: Dieses Gerät vertraut nichts Neuem mehr, bis der Nutzer es klärt. */
 	devices_conflict: "Die Geräteliste widerspricht sich. Bitte die Geräte prüfen.",
 	device_offline: "Das Gerät ist nicht erreichbar.",
+	center_offline: "Die Zentrale ist gerade aus. Neue Geräte kommen nur dazu, während EveN_Code dort läuft.",
 	/** Etwas im Kanal fehlt, kam doppelt oder ist verändert. Mit einem neuen Kanal geht es weiter. */
 	channel_broken: "Die sichere Verbindung ist abgerissen.",
 	rate_limited: "Zu viele Versuche. Bitte kurz warten.",
@@ -5758,7 +5761,9 @@ var deviceListSchema = object({
 });
 var onlineSchema = array(object({
 	deviceId: idSchema,
-	appVersion
+	appVersion,
+	/** Die Zentrale, wie der Vermittler sie kennt: nur eine Suchhilfe für PCs, Handys fragen sie selbst (`remote.info`). */
+	center: literal(true).optional().catch(void 0)
 })).max(100);
 /** Vom Gerät vergeben, das öffnet. */
 var channelFields = {
@@ -5791,6 +5796,13 @@ var pairAnswerSchema = object({
 	/** `deviceListHash` der Liste, die mit `pair.approve` folgt. */
 	listHash: hash,
 	proof: hash
+});
+var joinData = string().regex(/^[A-Za-z0-9_-]{1,7000}$/);
+/** Leer, wenn schon der Handschlag scheiterte. Nach oben begrenzt der Rahmen. */
+var joinAnswer = string().regex(/^[A-Za-z0-9_-]*$/);
+var centerOffersSchema = object({
+	phone: idSchema,
+	pc: idSchema
 });
 /** Verschlüsselte Meldung samt Kopf nach RFC 8188, höchstens 4096 Bytes. */
 var pushBody = string().regex(/^[A-Za-z0-9_-]{100,5462}$/);
@@ -5850,6 +5862,50 @@ var toServerOptions = [
 		requestId: idSchema
 	}),
 	/**
+	* Nur PCs: macht diesen zur Zentrale und nennt ihre Links, solange die Verbindung hält; null gibt die Rolle ab. Gibt es schon eine
+	* andere, dann nur mit `take`, sonst `forbidden`. `resume` meldet eine bestehende Rolle nach dem Verbinden wieder an: `forbidden` auch, wenn
+	* inzwischen jemand übernommen und wieder abgegeben hat.
+	*/
+	object({
+		type: literal("center.set"),
+		id: requestId,
+		offers: centerOffersSchema.nullable(),
+		take: boolean().optional(),
+		resume: boolean().optional()
+	}),
+	/** Neues Gerät, einmal je Verbindung → `ok`, dann `join.replied`; `center_offline`, wenn die Zentrale nicht verbunden ist. */
+	object({
+		type: literal("join.request"),
+		id: requestId,
+		offerId: idSchema,
+		data: joinData
+	}),
+	/** Neues Gerät → `ok`, dann `join.finished`. */
+	object({
+		type: literal("join.continue"),
+		id: requestId,
+		data: joinData
+	}),
+	/** Zentrale, auf `join.requested`. */
+	object({
+		type: literal("join.reply"),
+		id: requestId,
+		requestId: idSchema,
+		data: joinData
+	}),
+	/**
+	* Zentrale: Schluss. Mit `certificate` nimmt der Vermittler das Gerät auf und reicht `data` erst danach weiter, sonst zählt es mit
+	* `failed` als Fehlversuch; mehr erfährt er nicht.
+	*/
+	object({
+		type: literal("join.finish"),
+		id: requestId,
+		requestId: idSchema,
+		data: joinAnswer,
+		certificate: certificateSchema.optional(),
+		failed: boolean().optional()
+	}),
+	/**
 	* Entfernt ein Gerät, auch sich selbst; nur PCs. Seine Verbindung und seine Meldungen enden sofort. Geht der letzte PC,
 	* vergisst der Vermittler alles und zeigt einen neuen Einmalcode.
 	* `devices_changed`, wenn `prevHash` nicht zur Liste des Servers passt: Liste abwarten, neu unterschreiben.
@@ -5857,7 +5913,9 @@ var toServerOptions = [
 	object({
 		type: literal("device.revoke"),
 		id: requestId,
-		revocation: revocationSchema
+		revocation: revocationSchema,
+		/** Ausweis des Entfernten, falls er hier nie ankam: Ohne ihn ließe sich die Entfernung nicht prüfen. */
+		certificate: certificateSchema.optional()
 	}),
 	/** Ohne Antwort. Ist das Ziel nicht da, kommt `channel.closed` mit `device_offline`. */
 	object({
@@ -5946,6 +6004,33 @@ discriminatedUnion("type", [
 		certificate: certificateSchema,
 		devices: deviceListSchema
 	}),
+	/** An die Zentrale: Ein Gerät möchte über ihren Link `offerId` dazu. */
+	object({
+		type: literal("join.requested"),
+		requestId: idSchema,
+		offerId: idSchema,
+		data: joinData
+	}),
+	object({
+		type: literal("join.continued"),
+		requestId: idSchema,
+		data: joinData
+	}),
+	/** An die Zentrale: Das Gerät ist weg, oder es dauerte zu lange. */
+	object({
+		type: literal("join.closed"),
+		requestId: idSchema
+	}),
+	/** Ans neue Gerät. */
+	object({
+		type: literal("join.replied"),
+		data: joinData
+	}),
+	/** Ans neue Gerät: aufgenommen oder abgelehnt, das steht nur in `data`. */
+	object({
+		type: literal("join.finished"),
+		data: joinAnswer
+	}),
 	/** Ein Gerät kam dazu oder wurde entfernt; immer die vollständige Liste. */
 	object({
 		type: literal("devices.changed"),
@@ -6023,7 +6108,8 @@ var FIELDS = {
 		m.prevHash,
 		m.keep.length,
 		...m.keep
-	]
+	],
+	"join-claim": (m) => [m.handshakeHash, ...claimFields(m)]
 };
 /** Angaben eines Geräts über sich selbst, wie sie in Zertifikat und Kopplung eingehen. */
 var claimFields = (claim) => [
@@ -6253,15 +6339,27 @@ var BEFORE_AUTH = /* @__PURE__ */ new Set([
 	"auth",
 	"ping",
 	"pair.first",
-	"pair.request"
+	"pair.request",
+	"join.request",
+	"join.continue"
 ]);
 var PC_ONLY = /* @__PURE__ */ new Set([
 	"pair.offer",
 	"pair.answer",
 	"pair.approve",
 	"pair.reject",
+	"center.set",
+	"join.reply",
+	"join.finish",
 	"device.revoke",
 	"push.send"
+]);
+/** Damit versuchen es Fremde; Gescheitertes zählt für die Bremse. */
+var ATTEMPTS = /* @__PURE__ */ new Set([
+	"pair.first",
+	"pair.request",
+	"join.request",
+	"join.continue"
 ]);
 /** Vor der Anmeldung braucht es nie mehr. */
 var MAX_STRANGER_CHARS = 8192;
@@ -6285,6 +6383,7 @@ var Relay = class Relay {
 	#options;
 	#peers = /* @__PURE__ */ new Set();
 	#pairings = /* @__PURE__ */ new Map();
+	#joins = /* @__PURE__ */ new Map();
 	#offers = /* @__PURE__ */ new Map();
 	#failures = /* @__PURE__ */ new Map();
 	#data;
@@ -6345,8 +6444,9 @@ var Relay = class Relay {
 	tick() {
 		const now = Date.now();
 		for (const [id, pairing] of this.#pairings) if (now > pairing.expiresAt) this.#dropPairing(id, "pairing_failed");
+		for (const [id, { expiresAt }] of this.#joins) if (now > expiresAt) this.#dropJoin(id, "timeout");
 		for (const peer of [...this.#peers]) {
-			const waiting = [...this.#pairings.values()].some(({ newDevice }) => newDevice === peer);
+			const waiting = [...this.#pairings.values(), ...this.#joins.values()].some(({ newDevice }) => newDevice === peer);
 			if (now - peer.heardAt > SILENCE_MS || !peer.device && !waiting && now - peer.since > STRANGER_TTL_MS) this.#end(peer, 1001);
 		}
 		for (const [address, { until }] of this.#failures) if (now > until) this.#failures.delete(address);
@@ -6385,12 +6485,12 @@ var Relay = class Relay {
 			if (!peer.greeted) throw new LinkError("invalid");
 			if (!peer.device && !BEFORE_AUTH.has(message.type)) throw new LinkError("not_paired");
 			if (peer.device && peer.device.kind !== "pc" && PC_ONLY.has(message.type)) throw new LinkError("forbidden");
-			if (message.type.startsWith("pair.") && !peer.device && this.#isBlocked(peer.address)) throw new LinkError("rate_limited");
+			if (ATTEMPTS.has(message.type) && !peer.device && this.#isBlocked(peer.address)) throw new LinkError("rate_limited");
 			await this.#handle(peer, message);
 		} catch (error) {
 			const code = error instanceof LinkError ? error.code : "internal";
 			if (code === "internal") this.#log(`Fehler bei ${message.type}: ${errorName(error)}`);
-			if (!peer.device && (message.type === "pair.first" || message.type === "pair.request")) this.#countFailure(peer.address);
+			if (!peer.device && ATTEMPTS.has(message.type) && code !== "center_offline") this.#countFailure(peer.address);
 			this.#fail(peer, code, "id" in message ? message.id : void 0);
 			if (message.type === "auth") this.#end(peer, code === "internal" ? 1011 : LINK_CLOSE.rejected);
 		}
@@ -6434,8 +6534,8 @@ var Relay = class Relay {
 				const trust = await this.#check(devices).catch(() => void 0);
 				if (trust?.devices.size !== 1) throw new LinkError("pairing_failed");
 				await this.#store({
-					devices,
-					push: {}
+					...EMPTY_RELAY,
+					devices
 				}, trust);
 				this.#code = void 0;
 				this.#log(`Erster PC gekoppelt: ${certificate.deviceId}`);
@@ -6452,7 +6552,7 @@ var Relay = class Relay {
 				if (!this.#trust) throw new LinkError("no_devices");
 				if (this.#trust.list.certificates.length >= 100) throw new LinkError("too_many_devices");
 				const approver = this.#takeOffer(proof.offerId);
-				if (!approver || this.#data.devices.certificates.some(({ deviceId }) => deviceId === claim.deviceId)) throw new LinkError("pairing_failed");
+				if (!approver || this.#isKnown(claim.deviceId)) throw new LinkError("pairing_failed");
 				if ([...this.#pairings.values()].some(({ newDevice }) => newDevice === peer)) throw new LinkError("pairing_failed");
 				const id = randomToken().slice(0, 22);
 				this.#pairings.set(id, {
@@ -6495,18 +6595,8 @@ var Relay = class Relay {
 				const pairing = this.#pairings.get(message.requestId);
 				const { certificate } = message;
 				if (pairing?.approver !== peer || !sameClaim(certificate, pairing.request.claim)) throw new LinkError("pairing_failed");
-				const devices = {
-					...this.#data.devices,
-					certificates: [...this.#data.devices.certificates, certificate]
-				};
-				const trust = await this.#check(devices);
-				if (trust.devices.get(certificate.deviceId)?.signature !== certificate.signature) throw new LinkError("pairing_failed");
-				await this.#store({
-					...this.#data,
-					devices
-				}, trust);
+				await this.#admit(certificate);
 				this.#pairings.delete(pairing.id);
-				this.#log(`Gekoppelt: ${certificate.deviceId} (${certificate.kind})`);
 				ok();
 				pairing.newDevice.send({
 					type: "pair.done",
@@ -6521,9 +6611,76 @@ var Relay = class Relay {
 				this.#dropPairing(message.requestId, "pairing_failed", peer);
 				ok();
 				return;
+			case "center.set":
+				await this.#setCenter(peer, message);
+				this.#presenceChanged();
+				ok();
+				return;
+			case "join.request": {
+				if (peer.device || peer.joined) throw new LinkError("invalid");
+				const { center } = this.#data;
+				if (!center) throw new LinkError("not_found");
+				const target = this.#online(center)[0];
+				if (!target?.offers) throw new LinkError("center_offline");
+				const kind = ["phone", "pc"].find((name) => target.offers?.[name] === message.offerId);
+				if (!kind) throw new LinkError("not_found");
+				peer.joined = true;
+				const id = randomToken().slice(0, 22);
+				this.#joins.set(id, {
+					id,
+					kind,
+					newDevice: peer,
+					center: target,
+					step: "requested",
+					expiresAt: Date.now() + JOIN_TTL_MS
+				});
+				ok();
+				target.send({
+					type: "join.requested",
+					requestId: id,
+					offerId: message.offerId,
+					data: message.data
+				});
+				return;
+			}
+			case "join.reply": {
+				const pending = this.#joinOf(peer, message.requestId, "requested");
+				pending.step = "replied";
+				ok();
+				pending.newDevice.send({
+					type: "join.replied",
+					data: message.data
+				});
+				return;
+			}
+			case "join.continue": {
+				const pending = [...this.#joins.values()].find(({ newDevice }) => newDevice === peer);
+				if (pending?.step !== "replied") throw new LinkError("pairing_failed");
+				pending.step = "continued";
+				ok();
+				pending.center.send({
+					type: "join.continued",
+					requestId: pending.id,
+					data: message.data
+				});
+				return;
+			}
+			case "join.finish":
+				await this.#finishJoin(peer, message);
+				ok();
+				if (message.certificate) this.#devicesChanged();
+				return;
 			case "device.revoke": {
-				const { revocation } = message;
-				const { devices, push } = this.#data;
+				const { revocation, certificate } = message;
+				const { push, center } = this.#data;
+				let { devices } = this.#data;
+				if (certificate?.deviceId === revocation.deviceId && !this.#isKnown(certificate.deviceId)) {
+					devices = {
+						...devices,
+						certificates: [...devices.certificates, certificate]
+					};
+					if (devices.certificates.length > 100) throw new LinkError("too_many_devices");
+				}
 				const next = {
 					...devices,
 					revocations: [...devices.revocations, revocation]
@@ -6532,7 +6689,8 @@ var Relay = class Relay {
 				if (trust.list.revocations.length !== next.revocations.length) throw new LinkError("devices_changed");
 				await (![...trust.devices.values()].some(({ kind, revokedAt }) => kind === "pc" && revokedAt === void 0) ? this.#store(EMPTY_RELAY, void 0) : this.#store({
 					devices: next,
-					push: without(push, revocation.deviceId)
+					push: without(push, revocation.deviceId),
+					center: center === revocation.deviceId ? null : center
 				}, trust));
 				this.#log(`Entfernt: ${revocation.deviceId}`);
 				ok();
@@ -6560,6 +6718,75 @@ var Relay = class Relay {
 			default: throw new LinkError("forbidden");
 		}
 	}
+	/** Prüft und speichert ein neues Gerät. */
+	async #admit(certificate) {
+		const devices = {
+			...this.#data.devices,
+			certificates: [...this.#data.devices.certificates, certificate]
+		};
+		const trust = await this.#check(devices);
+		if (trust.devices.get(certificate.deviceId)?.signature !== certificate.signature) throw new LinkError("pairing_failed");
+		await this.#store({
+			...this.#data,
+			devices
+		}, trust);
+		this.#log(`Gekoppelt: ${certificate.deviceId} (${certificate.kind})`);
+	}
+	async #setCenter(peer, { offers, take, resume }) {
+		const { deviceId } = peer.device;
+		const { center } = this.#data;
+		if (resume && center === null) throw new LinkError("forbidden");
+		if (typeof center === "string" && center !== deviceId && (!take || !offers)) throw new LinkError("forbidden");
+		const next = offers ? deviceId : null;
+		if (next !== center) {
+			await this.#store({
+				...this.#data,
+				center: next
+			}, this.#trust);
+			this.#log(next === null ? "Keine Zentrale mehr" : `Zentrale: ${next}`);
+		}
+		for (const other of this.#online()) if (other !== peer) other.offers = void 0;
+		for (const [id, pending] of this.#joins) if (pending.center !== peer || pending.center.offers?.[pending.kind] !== offers?.[pending.kind]) this.#dropJoin(id, "pairing_failed");
+		peer.offers = offers ?? void 0;
+	}
+	/** Mit Ausweis kommt das Gerät dazu, ehe es davon erfährt. */
+	async #finishJoin(peer, { requestId, data, certificate, failed }) {
+		const { deviceId } = peer.device;
+		const pending = this.#joinOf(peer, requestId, certificate && "continued");
+		if (certificate) try {
+			if (this.#data.center !== deviceId || certificate.issuerId !== deviceId || certificate.kind !== pending.kind || this.#isKnown(certificate.deviceId)) throw new LinkError("pairing_failed");
+			if (this.#data.devices.certificates.length >= 100) throw new LinkError("too_many_devices");
+			await this.#admit(certificate);
+		} catch (error) {
+			this.#dropJoin(requestId, "pairing_failed", peer);
+			throw error;
+		}
+		else if (failed) this.#countFailure(pending.newDevice.address);
+		this.#joins.delete(requestId);
+		pending.newDevice.send({
+			type: "join.finished",
+			data
+		});
+	}
+	/** Aufnahme, die bei dieser Zentrale liegt und so weit ist. */
+	#joinOf(peer, requestId, step) {
+		const pending = this.#joins.get(requestId);
+		if (pending?.center !== peer || step && pending.step !== step) throw new LinkError("pairing_failed");
+		return pending;
+	}
+	#dropJoin(id, code, by) {
+		const pending = this.#joins.get(id);
+		if (!pending) return;
+		this.#joins.delete(id);
+		if (!pending.newDevice.closed) this.#fail(pending.newDevice, code);
+		if (pending.center !== by) pending.center.send({
+			type: "join.closed",
+			requestId: id
+		});
+	}
+	#isKnown(deviceId) {
+		return this.#data.devices.certificates.some((known) => known.deviceId === deviceId);
+	}
 	async #logIn(peer, { deviceId, signature }) {
 		if (peer.device) throw new LinkError("invalid");
 		if (!this.#trust) throw new LinkError("not_paired");
@@ -6577,9 +6804,9 @@ var Relay = class Relay {
 		peer.send({
 			type: "welcome",
 			serverVersion: this.#options.serverVersion,
-			capabilities: [],
+			capabilities: ["center"],
 			devices: this.#data.devices,
-			online: this.#presence(),
+			online: this.#presence(peer),
 			vapidKey: this.#options.vapidKey
 		});
 		this.#presenceChanged(peer);
@@ -6723,17 +6950,21 @@ var Relay = class Relay {
 			});
 		}
 	}
-	#presence() {
-		return this.#online().map(({ device, appVersion }) => ({
-			deviceId: device.deviceId,
-			appVersion
-		}));
+	/** Die Zentrale nennt es nur PCs. */
+	#presence({ device: receiver }) {
+		return this.#online().map(({ device, appVersion }) => {
+			const { deviceId } = device;
+			return {
+				deviceId,
+				appVersion,
+				...receiver?.kind === "pc" && deviceId === this.#data.center && { center: true }
+			};
+		});
 	}
 	#presenceChanged(except) {
-		const online = this.#presence();
 		for (const peer of this.#online()) if (peer !== except) peer.send({
 			type: "presence",
-			online
+			online: this.#presence(peer)
 		});
 	}
 	#online(deviceId) {
@@ -6774,6 +7005,7 @@ var Relay = class Relay {
 		peer.closed = true;
 		this.#offers.delete(peer);
 		for (const [id, pairing] of this.#pairings) if (pairing.newDevice === peer || pairing.approver === peer) this.#dropPairing(id, "pairing_failed");
+		for (const [id, pending] of this.#joins) if (pending.newDevice === peer || pending.center === peer) this.#dropJoin(id, "center_offline");
 		if (peer.device) this.#presenceChanged();
 	}
 	#log(line) {
@@ -6789,6 +7021,10 @@ var Peer = class {
 	heardAt = this.since;
 	device;
 	appVersion = "";
+	/** Links der Zentrale, solange sie verbunden ist. */
+	offers;
+	/** Hat schon um Aufnahme über die Zentrale gebeten; einmal je Verbindung. */
+	joined = false;
 	greeted = false;
 	closed = false;
 	queue = Promise.resolve();
@@ -10516,13 +10752,14 @@ require_subprotocol();
 require_websocket();
 var import_websocket_server = /* @__PURE__ */ __toESM(require_websocket_server(), 1);
 // server/src/store.ts
-/** Die drei Dinge in `/data`: Geräte, Push-Adressen, Push-Schlüssel. */
+/** Was in `/data` liegt: Geräte samt Zentrale, Push-Adressen, Push-Schlüssel. */
 var DEVICES_FILE = "devices.json";
 /** Leere Datei mit diesem Namen: beim nächsten Start alle Geräte vergessen. */
 var RESET_FILE = "reset-devices";
 var dataSchema = object({
 	devices: deviceListSchema,
-	push: record(idSchema, string().refine(isPushEndpoint))
+	push: record(idSchema, string().refine(isPushEndpoint)),
+	center: idSchema.nullable().optional()
 });
 /** Fehler mit Text für das Protokoll des Containers. */
 var StoreError = class extends Error {};
