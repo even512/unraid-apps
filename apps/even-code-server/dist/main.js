@@ -6219,6 +6219,14 @@ object({
 		"error",
 		"limit"
 	]),
+	/** Nur bei `waiting`: worauf. Was hier noch unbekannt ist, fällt weg. */
+	need: _enum([
+		"permission",
+		"question",
+		"plan",
+		"release",
+		"limit"
+	]).optional().catch(void 0),
 	chatId: idSchema,
 	chatTitle: string().max(200),
 	pcId: idSchema,
