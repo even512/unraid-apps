@@ -6,8 +6,9 @@
   Schlüssel; was er darf, legt der Server mit dem Kopf in `server/src/frame.ts` fest. Der Inhalt kommt einmal per
   `postMessage` aus `mobile/src/results/build-page.ts`.
 
-  WebRTC kennt keine CSP und fragte im Heimnetz an. Deshalb verschwindet es hier, und Trusted Types verhindern den einzigen
-  Weg, es sich zurückzuholen: ein eigenes Dokument über `srcdoc`. Jede Änderung hier braucht `mobile/test/frame.mjs`.
+  WebRTC kennt keine CSP und fragte im Heimnetz an. Deshalb verschwindet es hier, und Trusted Types verhindern die Wege,
+  es sich zurückzuholen: ein eigenes Dokument über `srcdoc` oder eine `javascript:`-Adresse in einem neuen Rahmen, die ab
+  Chromium 161 dort läuft. Jede Änderung hier braucht `mobile/test/frame.mjs`.
 -->
 <script>
   (() => {
@@ -31,7 +32,8 @@
     /** Das erste Schreiben ist die Seite selbst, aus ihr hat die App `srcdoc` entfernt. */
     let first = true;
     trustedTypes.createPolicy('default', {
-      createScript: (text) => text,
+      // `Location href` heißt: eine `javascript:`-Adresse, gleich in welchem Rahmen. Verweise der Seite selbst führt `watch` aus.
+      createScript: (text, _type, sink) => (sink === 'Location href' ? null : text),
       createScriptURL: (url) => url,
       createHTML: (html, _type, sink) => {
         const text = apply(toLowerCase, html, []);
@@ -187,11 +189,23 @@
         }
       }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ATTRIBUTES });
 
+      /** Im eigenen Fenster, nie in dem, das `target` nennt. */
+      const run = (code) => {
+        let text = code;
+        try {
+          text = decodeURIComponent(code);
+        } catch {
+          // Wörtlich gemeint.
+        }
+        (0, eval)(text);
+      };
+
       addEventListener('click', (event) => {
         const link = event.target instanceof Element ? event.target.closest('a[href], area[href]') : null;
         const href = link?.getAttribute('href')?.trim() ?? '#';
-        if (event.defaultPrevented || href.startsWith('#') || /^javascript:/i.test(href)) return;
+        if (event.defaultPrevented || href.startsWith('#')) return;
         event.preventDefault();
+        if (link.protocol === 'javascript:') return run(link.href.slice('javascript:'.length));
         const target = targetOf(href);
         if (event.isTrusted && target !== undefined) return parent.postMessage(target, '*');
         const note = document.createElement('div');
