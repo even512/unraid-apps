@@ -1086,7 +1086,7 @@ function datetime(args) {
 }
 var anyString = /^[\s\S]{0,}$/;
 var integer = /^-?\d+$/;
-var number = /^-?\d+(?:\.\d+)?$/;
+var number$1 = /^-?\d+(?:\.\d+)?$/;
 var boolean$1 = /^(?:true|false)$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
@@ -1865,7 +1865,7 @@ var $ZodJWT = /*@__PURE__*/ $constructor("$ZodJWT", (inst, def) => {
 });
 var $ZodNumber = /*@__PURE__*/ $constructor("$ZodNumber", (inst, def) => {
 	$ZodType.init(inst, def);
-	inst._zod.pattern = number;
+	inst._zod.pattern = number$1;
 	inst._zod.parse = (payload, _ctx) => {
 		if (def.coerce) try {
 			payload.value = Number(payload.value);
@@ -2564,7 +2564,7 @@ var $ZodRecord = /*@__PURE__*/ $constructor("$ZodRecord", (inst, def) => {
 					issues: []
 				}, ctx);
 				if (keyResult instanceof Promise) throw new Error("Async schemas not supported in object keys currently");
-				if (typeof key === "string" && number.test(key) && keyResult.issues.length) {
+				if (typeof key === "string" && number$1.test(key) && keyResult.issues.length) {
 					const retryResult = def.keyType._zod.run({
 						value: Number(key),
 						issues: []
@@ -3562,6 +3562,14 @@ function _isoDuration(Class, params) {
 	});
 }
 // @__NO_SIDE_EFFECTS__
+function _number(Class, params) {
+	return new Class(snapshotChecks({
+		type: "number",
+		checks: [],
+		...normalizeParams(params)
+	}));
+}
+// @__NO_SIDE_EFFECTS__
 function _int(Class, params) {
 	return new Class({
 		type: "number",
@@ -4523,7 +4531,7 @@ function stringifyKeyNames(bySchema, json, visited) {
 	else if (typeof rest.const === "number") rest.const = String(rest.const);
 	if (!numericType) return rest;
 	rest.type = "string";
-	if (!values) rest.pattern = (types.includes("number") ? number : integer).source;
+	if (!values) rest.pattern = (types.includes("number") ? number$1 : integer).source;
 	return rest;
 }
 /** Every record of one conversion, so the carriers are found in a single pass rather than once per record. */
@@ -5217,6 +5225,9 @@ var ZodNumber = /*@__PURE__*/ $constructor("ZodNumber", (inst, def) => {
 		return this;
 	}
 }));
+function number(params) {
+	return /* @__PURE__ */ _number(ZodNumber, params);
+}
 var ZodNumberFormat = /*@__PURE__*/ $constructor("ZodNumberFormat", (inst, def) => {
 	$ZodNumberFormat.init(inst, def);
 	ZodNumber.init(inst, def);
@@ -5646,7 +5657,7 @@ strictObject({});
 *   (`link-channel.ts`).
 * - Nachrichten mit `id` beantwortet der Vermittler genau einmal, mit `ok` oder `error`.
 * - Unbekannte Felder und Nachrichtenarten werden übergangen. Neues nur ergänzen und über `capabilities` melden.
-* - `hello`, `challenge` und `error` bleiben in jeder Fassung lesbar.
+* - `hello`, `challenge` und `error` bleiben in jeder Version lesbar.
 */
 var LINK_VERSIONS = {
 	min: 1,
@@ -5661,8 +5672,8 @@ var JOIN_TTL_MS = 6e4;
 var LINK_ERRORS = {
 	invalid: "Die Nachricht ist ungültig.",
 	too_large: "Die Daten sind zu groß.",
-	unsupported: "Das kann diese Fassung noch nicht.",
-	unsupported_version: "Die Fassungen passen nicht zusammen. Bitte aktualisieren.",
+	unsupported: "Das kann dieses Release noch nicht.",
+	unsupported_version: "Die Releases passen nicht zusammen. Bitte aktualisieren.",
 	not_paired: "Dieses Gerät ist nicht gekoppelt.",
 	revoked: "Dieses Gerät wurde entfernt.",
 	bad_signature: "Die Unterschrift stimmt nicht.",
@@ -5701,7 +5712,7 @@ var LINK_CLOSE = {
 	rejected: 4401,
 	/** Dasselbe Gerät hat sich ein zweites Mal verbunden. */
 	replaced: 4409,
-	/** Keine gemeinsame Fassung: nur selten neu versuchen. */
+	/** Keine gemeinsame Version: nur selten neu versuchen. */
 	outdated: 4426
 };
 var requestId = int().min(1);
@@ -6075,7 +6086,7 @@ function parse(text, schema, options) {
 		...envelope?.id !== void 0 && { id: envelope.id }
 	};
 }
-/** Höchste gemeinsame Fassung, undefined ohne gemeinsame. */
+/** Höchste gemeinsame Version, undefined ohne gemeinsame. */
 function agreeVersion(device, server = LINK_VERSIONS) {
 	const version = Math.min(device.max, server.max);
 	return version >= Math.max(device.min, server.min) ? version : void 0;
@@ -6313,11 +6324,21 @@ object({
 		"release",
 		"limit"
 	]).optional().catch(void 0),
+	/** Frage mit Frist: ab wann ohne Antwort welche Vorgabe gilt. */
+	expires: object({
+		at: number(),
+		preset: string().max(80)
+	}).optional().catch(void 0),
 	chatId: idSchema,
 	chatTitle: string().max(200),
 	pcId: idSchema,
 	pcName: string().max(60)
 });
+new Intl.DateTimeFormat("de-DE", {
+	hour: "2-digit",
+	minute: "2-digit"
+});
+new Intl.DateTimeFormat("de-DE", { weekday: "long" });
 /** Nur diese Dienste. Die Adresse kommt vom Handy, der Vermittler ruft sie auf. */
 function isPushEndpoint(value) {
 	if (value.length > 2048 || !/^https:\/\/[\x21-\x7e]+$/.test(value) || /[\\#]/.test(value) || !URL.canParse(value)) return false;
