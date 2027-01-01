@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>claude-babyphone</Name>
+  <Repository>even512/babyphone:latest</Repository>
+  <Registry>https://hub.docker.com/r/even512/babyphone</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell/>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/even512/unraid-apps</Support>
+  <Project>https://github.com/even512/unraid-apps</Project>
+  <Overview>Babyphone: Livebild, Ton, Temperatur und Musik der Philips Avent Kamera im Browser. Nur für das Heimnetz gedacht, den Port nie ins Internet freigeben. Passwort eintragen, Seite öffnen und die Kamera dort mit dem Philips-Konto verbinden. Der Container startet kurz als root, übergibt den Datenordner an nobody:users und legt dann alle Rechte ab.</Overview>
+  <Category>HomeAutomation: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <TemplateURL/>
+  <Icon>https://raw.githubusercontent.com/even512/unraid-apps/main/icons/babyphone.png</Icon>
+  <ExtraParams>--security-opt=no-new-privileges --cap-drop=ALL --pids-limit=256 --memory=512m --cpus=2 --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Config Name="Web-Port" Target="8080" Default="8094" Mode="tcp" Description="Port der Seite im Heimnetz. Nicht ins Internet freigeben." Type="Port" Display="always" Required="true" Mask="false">8094</Config>
+  <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/claude-babyphone" Mode="rw" Description="Anmeldung der Kamera. Der Ordner enthält Zugangsdaten, nicht weitergeben." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/claude-babyphone</Config>
+  <Config Name="BABYPHONE_PASSWORD" Target="BABYPHONE_PASSWORD" Default="" Mode="" Description="Passwort für die Seite (geheim), mindestens 8 Zeichen" Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="AVENT_COUNTRY" Target="AVENT_COUNTRY" Default="DE" Mode="" Description="Land des Philips-Kontos, zwei Buchstaben" Type="Variable" Display="always" Required="false" Mask="false">DE</Config>
+  <Config Name="ALLOWED_HOSTS" Target="ALLOWED_HOSTS" Default="" Mode="" Description="Nur nötig, wenn du die Seite über einen eigenen Namen mit Domain öffnest. Mehrere mit Komma trennen." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="TZ" Target="TZ" Default="Europe/Berlin" Mode="" Description="Zeitzone" Type="Variable" Display="always" Required="false" Mask="false">Europe/Berlin</Config>
+  <Config Name="Konsole" Target="net.unraid.docker.shell" Default="sh" Mode="" Description="Shell fuer die Konsole (fest, ueberschreibt das Image-Label)" Type="Label" Display="always-hide" Required="false" Mask="false">sh</Config>
+  <Config Name="Tailscale-WebUI aus" Target="net.unraid.docker.tailscale.webui" Default="" Mode="" Description="Leer, ueberschreibt ein Image-Label" Type="Label" Display="always-hide" Required="false" Mask="false"></Config>
+  <Config Name="Tailscale-Hostname aus" Target="net.unraid.docker.tailscale.hostname" Default="" Mode="" Description="Leer, ueberschreibt ein Image-Label" Type="Label" Display="always-hide" Required="false" Mask="false"></Config>
+</Container>

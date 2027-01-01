@@ -1,0 +1,10 @@
+# Nur das, was das Image braucht; alles andere bleibt draussen
+*
+!package.json
+!THIRD-PARTY-LICENSES.txt
+!docker
+!src
+!web
+**/.env*
+**/*bridge.json
+**/.tuya-data

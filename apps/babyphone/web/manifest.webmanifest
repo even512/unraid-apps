@@ -1,0 +1,10 @@
+{
+  "name": "Babyphone",
+  "short_name": "Babyphone",
+  "lang": "de",
+  "start_url": "/",
+  "display": "fullscreen",
+  "background_color": "#101716",
+  "theme_color": "#101716",
+  "icons": [{ "src": "/symbol.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
