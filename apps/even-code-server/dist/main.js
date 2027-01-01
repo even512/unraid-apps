@@ -6195,7 +6195,9 @@ function utf8(text) {
 }
 strictObject({
 	p256dh: string().regex(/^[A-Za-z0-9_-]{87}$/),
-	auth: string().regex(/^[A-Za-z0-9_-]{22}$/)
+	auth: string().regex(/^[A-Za-z0-9_-]{22}$/),
+	/** Arten von Meldungen, die es nicht immer gab und die dieses Mobilgerät zeigen kann. Nur an PCs, die `watches.list` kennen: Ältere lehnen das Feld ab. */
+	shows: array(string().max(20)).max(20).optional()
 });
 object({
 	/** Frage, Freigabe oder Plan offen; Runde fertig; Fehler; Limit wieder frei. */
@@ -6221,6 +6223,14 @@ object({
 	}).optional().catch(void 0),
 	/** Nur bei `feedback`: worum es geht, in wenigen Worten. Ältere Mobilgeräte zeigen es nicht. */
 	about: string().max(80).optional().catch(void 0),
+	/** Es geht um das Ziel des Chats. Ältere Mobilgeräte zeigen nur die Art. */
+	goal: _enum([
+		"changed-checks",
+		"reached",
+		"stuck",
+		"limit",
+		"stopped"
+	]).optional().catch(void 0),
 	chatId: idSchema,
 	chatTitle: string().max(200),
 	pcId: idSchema,
@@ -6229,6 +6239,14 @@ object({
 	at: number().optional().catch(void 0),
 	/** Zu diesen Chats darf von diesem PC noch eine Meldung liegen, alle anderen sind erledigt. Fehlt bei älteren PCs und wenn es zu viele sind. */
 	open: array(idSchema).max(40).optional().catch(void 0)
+});
+object({
+	kind: literal("watch"),
+	watchId: idSchema,
+	name: string().max(60),
+	pcId: idSchema,
+	pcName: string().max(60),
+	at: number().optional().catch(void 0)
 });
 new Intl.DateTimeFormat("de-DE", {
 	hour: "2-digit",
