@@ -1,8 +1,8 @@
 # EveN_Code-Vermittler
 
-Verbindet das Handy mit den PCs und liefert die Handy-App aus. Er führt nichts aus und speichert keine Chats:
-Inhalte sind zwischen Handy und PC verschlüsselt, und koppeln lassen sich Geräte nur mit einem Code, den ein schon
-gekoppelter PC zeigt. Schütze ihn trotzdem gut: Er liefert auch die Handy-App, und wer ihn übernimmt, könnte sie
+Verbindet das Mobilgerät mit den PCs und liefert die Mobil-App aus. Er führt nichts aus und speichert keine Chats:
+Inhalte sind zwischen Mobilgerät und PC verschlüsselt, und koppeln lassen sich Geräte nur mit einem Code, den ein schon
+gekoppelter PC zeigt. Schütze ihn trotzdem gut: Er liefert auch die Mobil-App, und wer ihn übernimmt, könnte sie
 austauschen und dann mitlesen.
 
 ## Bauen
@@ -41,11 +41,11 @@ könnte sich als beliebiger Absender ausgeben.
 - Ausgehend braucht er nur `fcm.googleapis.com` und `*.push.apple.com`, jeweils https.
 - `/health` antwortet mit 200, sobald er eingerichtet ist.
 - **Erster PC:** Der Einmalcode steht im Protokoll des Containers. Er gilt 10 Minuten; danach erscheint ein neuer, sobald sich
-  ein Gerät meldet. Alle weiteren PCs und Handys koppelst du in EveN_Code unter „Einstellungen, Handy".
+  ein Gerät meldet. Alle weiteren PCs und Mobilgeräte koppelst du in EveN_Code unter „Einstellungen, Geräte".
 - **`/data`:** `devices.json` (Geräte und Push-Adressen) und `vapid.json` (Schlüssel für Meldungen). Beides gehört in die
   Sicherung und an niemanden weitergegeben.
 - **Meldungen**, die gerade nicht hinausgehen, hält der PC bis zu 12 Stunden bereit, aber nur im Speicher: Beendest du dort
   EveN_Code vorher, kommen sie nicht mehr.
-- **Ein Gerät verloren:** in EveN_Code unter „Einstellungen, Handy" entfernen, und zwar an jedem PC. Die anderen PCs erfahren
+- **Ein Gerät verloren:** in EveN_Code unter „Einstellungen, Geräte" entfernen, und zwar an jedem PC. Die anderen PCs erfahren
   davon nur über diesen Server; wäre er übernommen, könnte er es ihnen verschweigen.
 - **Alle Geräte verloren:** eine leere Datei `reset-devices` in den Datenordner legen und neu starten.
