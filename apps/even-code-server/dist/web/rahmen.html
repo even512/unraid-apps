@@ -4,7 +4,7 @@
 <!--
   Leerer Rahmen für fremde Webseiten. Er läuft ohne eigenen Ursprung (`sandbox`) und kommt weder an die App noch an ihre
   Schlüssel; was er darf, legt der Server mit dem Kopf in `server/src/frame.ts` fest. Der Inhalt kommt einmal per
-  `postMessage` aus `mobile/src/results/build-page.ts`.
+  `postMessage` aus `ui/src/features/results/build-page.ts`.
 
   WebRTC kennt keine CSP und fragte im Heimnetz an. Deshalb verschwindet es hier, und Trusted Types verhindern die Wege,
   es sich zurückzuholen: ein eigenes Dokument über `srcdoc` oder eine `javascript:`-Adresse in einem neuen Rahmen, die ab
@@ -56,9 +56,10 @@
     /**
      * `targets`: Pfade anderer Seiten, die der Chat kennt → Nummer, die wir der App beim Antippen nennen.
      * `parts`: Dateien der Seite; `mark` + Nummer + `-` steht in Texten für ihre Adresse. `names`: Pfad → Nummer.
-     * `policy`: zusätzliche CSP, die nur enger machen kann.
+     * `policy`: zusätzliche CSP, die nur enger machen kann. `scroll`: Hier stand die Seite zuletzt; dann melden wir auch, wohin
+     * sie rollt, damit ihr nächster Stand dort weitergeht. `still`: `policy` sperrt Skripte; dann melden wir, wenn deshalb nichts zu sehen ist.
      */
-    function show({ html, page, parts, names, targets, mark, policy }) {
+    function show({ html, page, parts, names, targets, mark, policy, scroll, still }) {
       const token = new RegExp(`${mark}(\\d+)-`, 'g');
       const urls = new Map();
       const fill = (text) => text.replace(token, (_, number) => urlOf(Number(number)));
@@ -103,9 +104,60 @@
       }
       const content = fill(html);
       document.open();
-      watch(local, (ref) => find(ref, targets));
+      watch(local, (ref) => find(ref, targets), still);
+      if (scroll) keepPlace(scroll);
+      if (still) reportEmpty();
       document.write(content);
       document.close();
+    }
+
+    function reportEmpty() {
+      const app = parent;
+      /** Eine leere Zeichenfläche zählt nicht, die füllt erst ein Skript. */
+      const SHOWS = /^(?:img|svg|video|audio|input|button|select|textarea|progress|meter|hr)$/i;
+      const isSeen = (element) => {
+        const { width, height } = element.getBoundingClientRect();
+        return width > 1 && height > 1 && element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+      };
+      const shows = (root) => {
+        for (const element of root.querySelectorAll('*')) {
+          if (element.shadowRoot && shows(element.shadowRoot)) return true;
+          const hasText = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.data.trim() !== '');
+          if ((hasText || SHOWS.test(element.localName)) && isSeen(element)) return true;
+        }
+        return false;
+      };
+      addEventListener('load', () => requestAnimationFrame(() => shows(document) || app.postMessage({ empty: true }, '*')), { once: true });
+    }
+
+    /** Rollt an die Stelle von zuletzt, sobald die Seite lang genug ist, und lässt los, wenn der Nutzer selbst rollt. */
+    function keepPlace([x, y]) {
+      const app = parent;
+      const nextFrame = requestAnimationFrame.bind(globalThis);
+      const end = performance.now() + 2000;
+      let settled = x === 0 && y === 0;
+      for (const name of ['wheel', 'pointerdown', 'keydown']) addEventListener(name, () => (settled = true), { capture: true, passive: true });
+      const go = () => {
+        if (settled) return;
+        scrollTo({ left: x, top: y, behavior: 'instant' });
+        const isThere = Math.abs(scrollX - x) < 2 && Math.abs(scrollY - y) < 2;
+        settled = (isThere && document.readyState === 'complete') || performance.now() > end;
+        nextFrame(go);
+      };
+      go();
+      let isDue = false;
+      addEventListener(
+        'scroll',
+        ({ target }) => {
+          if (target !== document || !settled || isDue) return;
+          isDue = true;
+          nextFrame(() => {
+            isDue = false;
+            app.postMessage({ scroll: [scrollX, scrollY] }, '*');
+          });
+        },
+        { capture: true, passive: true },
+      );
     }
 
     /** Was ohne eigenen Ursprung fehlt oder einen Fehler wirft, an dem viele Seiten scheitern. */
@@ -161,7 +213,7 @@
     }
 
     /** Verweise, die erst Skripte einfügen, und Tippen auf andere Seiten. */
-    function watch(local, targetOf) {
+    function watch(local, targetOf, still) {
       const ATTRIBUTES = ['src', 'href', 'poster', 'style'];
       const fix = (element) => {
         if (/^(?:a|area)$/i.test(element.localName)) return;
@@ -200,14 +252,50 @@
         (0, eval)(text);
       };
 
+      /** Wohin ein Link führt, sonst undefined: Einen ohne Ziel übergeht der Browser und nimmt den darum herum. In SVG kann es sich bewegen. */
+      const targetIn = (node) => {
+        if (!(node instanceof Element) || !/^(?:a|area)$/i.test(node.localName)) return undefined;
+        const href = node.href?.animVal ?? node.getAttribute('href');
+        // Wie der Browser: nur Leerraum aus ASCII. `trim` nähme mehr und machte aus einer Adresse eine Sprungmarke.
+        return href?.replace(/^[\0-\x20]+|[\0-\x20]+$/g, '') || undefined;
+      };
+
+      const isUse = (node) => node instanceof SVGElement && node.localName === 'use';
+      /** Zeichnet `use` einen Link? */
+      const drawsLink = (use) => {
+        const drawn = use.getRootNode().getElementById?.(use.href.animVal.slice(1));
+        return Boolean(drawn?.matches('a') || drawn?.querySelector('a, use'));
+      };
+
+      // Mit der mittleren Taste ginge ein Link in ein neues Fenster.
+      addEventListener('auxclick', (event) => event.preventDefault());
       addEventListener('click', (event) => {
-        const link = event.target instanceof Element ? event.target.closest('a[href], area[href]') : null;
-        const href = link?.getAttribute('href')?.trim() ?? '#';
-        if (event.defaultPrevented || href.startsWith('#')) return;
+        // Auch in einem Schatten. Führt irgendeiner hinaus, entscheidet nicht der Browser, welcher gilt.
+        const link = event.composedPath().find((node) => !(targetIn(node) ?? '#').startsWith('#'));
+        if (event.defaultPrevented) return;
+        const use = event.composedPath().find(isUse);
+        if (!link && use) {
+          // Links, die `use` zeichnet, nennt der Browser hier nicht, folgt ihnen aber. Was sonst geschähe, geschieht von Hand.
+          event.preventDefault();
+          if (drawsLink(use)) return tell();
+          const around = event.composedPath().find((node) => node instanceof Element && /^(?:a|label|summary)$/i.test(node.localName));
+          if (around instanceof HTMLLabelElement) around.control?.click();
+          else if (around?.localName === 'summary') around.parentElement.open = !around.parentElement.open;
+          else if (targetIn(around)) location.hash = targetIn(around);
+          return;
+        }
+        if (!link) return;
+        const isDrawn = link instanceof SVGElement;
+        const href = targetIn(link);
         event.preventDefault();
-        if (link.protocol === 'javascript:') return run(link.href.slice('javascript:'.length));
+        const address = isDrawn ? (URL.canParse(href) ? new URL(href).href : '') : link.href;
+        if (address.startsWith('javascript:') && !still) return run(address.slice('javascript:'.length));
         const target = targetOf(href);
         if (event.isTrusted && target !== undefined) return parent.postMessage(target, '*');
+        tell();
+      });
+
+      function tell() {
         const note = document.createElement('div');
         note.setAttribute('role', 'status');
         note.style.cssText =
@@ -215,7 +303,7 @@
         note.textContent = 'Dieser Link führt hier nicht weiter.';
         document.documentElement.append(note);
         setTimeout(() => note.remove(), 3000);
-      });
+      }
     }
   })();
 </script>

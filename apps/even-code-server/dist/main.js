@@ -11015,7 +11015,7 @@ function securityHeaders(baseUrl) {
 			"style-src 'self' 'unsafe-inline'",
 			"img-src 'self' data: blob:",
 			"font-src 'self'",
-			"media-src blob:",
+			"media-src 'self' blob:",
 			`connect-src 'self'${baseUrl ? ` ${baseUrl.protocol === "https:" ? "wss" : "ws"}://${baseUrl.host}` : ""}`,
 			"manifest-src 'self'",
 			"worker-src 'self'",
