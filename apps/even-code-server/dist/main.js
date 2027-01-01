@@ -5773,7 +5773,7 @@ var deviceListSchema = object({
 var onlineSchema = array(object({
 	deviceId: idSchema,
 	appVersion,
-	/** Die Zentrale, wie der Vermittler sie kennt: nur eine Suchhilfe für PCs, Handys fragen sie selbst (`remote.info`). */
+	/** Die Zentrale, wie der Vermittler sie kennt: nur eine Suchhilfe für PCs, Mobilgeräte fragen sie selbst (`remote.info`). */
 	center: literal(true).optional().catch(void 0)
 })).max(100);
 /** Vom Gerät vergeben, das öffnet. */
@@ -5940,7 +5940,7 @@ var toServerOptions = [
 		...closeFields
 	}),
 	/**
-	* Nur Handys, nach jedem Verbinden: Adresse beim Push-Dienst, null schaltet ab. Die Schlüssel dazu bekommen nur die PCs
+	* Nur Mobilgeräte, nach jedem Verbinden: Adresse beim Push-Dienst, null schaltet ab. Die Schlüssel dazu bekommen nur die PCs
 	* (`remote.setPush`).
 	*/
 	object({
@@ -5948,7 +5948,7 @@ var toServerOptions = [
 		id: requestId,
 		endpoint: string().max(2048).nullable()
 	}),
-	/** Nur PCs: stellt eine mit `encryptPush` verschlüsselte Meldung zu. `not_found`: Das Handy will keine (mehr). */
+	/** Nur PCs: stellt eine mit `encryptPush` verschlüsselte Meldung zu. `not_found`: Das Mobilgerät will keine (mehr). */
 	object({
 		type: literal("push.send"),
 		id: requestId,
@@ -6193,6 +6193,55 @@ var fromBase64Url = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").rep
 function utf8(text) {
 	return new TextEncoder().encode(text);
 }
+strictObject({
+	p256dh: string().regex(/^[A-Za-z0-9_-]{87}$/),
+	auth: string().regex(/^[A-Za-z0-9_-]{22}$/)
+});
+object({
+	/** Frage, Freigabe oder Plan offen; Runde fertig; Fehler; Limit wieder frei. */
+	kind: _enum([
+		"waiting",
+		"done",
+		"error",
+		"limit"
+	]),
+	/** Nur bei `waiting`: worauf. Was hier noch unbekannt ist, fällt weg. */
+	need: _enum([
+		"permission",
+		"question",
+		"plan",
+		"release",
+		"limit",
+		"feedback"
+	]).optional().catch(void 0),
+	/** Frage mit Frist: ab wann ohne Antwort welche Vorgabe gilt. */
+	expires: object({
+		at: number(),
+		preset: string().max(80)
+	}).optional().catch(void 0),
+	/** Nur bei `feedback`: worum es geht, in wenigen Worten. Ältere Mobilgeräte zeigen es nicht. */
+	about: string().max(80).optional().catch(void 0),
+	chatId: idSchema,
+	chatTitle: string().max(200),
+	pcId: idSchema,
+	pcName: string().max(60),
+	/** Wann der PC sie abschickte. */
+	at: number().optional().catch(void 0),
+	/** Zu diesen Chats darf von diesem PC noch eine Meldung liegen, alle anderen sind erledigt. Fehlt bei älteren PCs und wenn es zu viele sind. */
+	open: array(idSchema).max(40).optional().catch(void 0)
+});
+new Intl.DateTimeFormat("de-DE", {
+	hour: "2-digit",
+	minute: "2-digit"
+});
+new Intl.DateTimeFormat("de-DE", { weekday: "long" });
+/** Nur diese Dienste. Die Adresse kommt vom Mobilgerät, der Vermittler ruft sie auf. */
+function isPushEndpoint(value) {
+	if (value.length > 2048 || !/^https:\/\/[\x21-\x7e]+$/.test(value) || /[\\#]/.test(value) || !URL.canParse(value)) return false;
+	const { hostname, port, username, password } = new URL(value);
+	if (port !== "" || username !== "" || password !== "") return false;
+	return hostname === "fcm.googleapis.com" || /^[a-z0-9-]+\.push\.apple\.com$/.test(hostname);
+}
 // protocol/src/link-devices.ts
 /** Wem dieses Gerät glaubt. Jedes entscheidet das selbst; dem Vermittler glaubt es nichts. */
 var NO_DEVICES = {
@@ -6303,48 +6352,6 @@ async function isValidRevocation(revocation, devices) {
 	const target = devices.get(revocation.deviceId);
 	if (issuer?.kind !== "pc" || issuer.revokedAt !== void 0 || !target || target.revokedAt !== void 0) return false;
 	return revocation.keep.length <= 100 && verifyMessage("revocation", revocation, issuer.publicKey);
-}
-strictObject({
-	p256dh: string().regex(/^[A-Za-z0-9_-]{87}$/),
-	auth: string().regex(/^[A-Za-z0-9_-]{22}$/)
-});
-object({
-	/** Frage, Freigabe oder Plan offen; Runde fertig; Fehler; Limit wieder frei. */
-	kind: _enum([
-		"waiting",
-		"done",
-		"error",
-		"limit"
-	]),
-	/** Nur bei `waiting`: worauf. Was hier noch unbekannt ist, fällt weg. */
-	need: _enum([
-		"permission",
-		"question",
-		"plan",
-		"release",
-		"limit"
-	]).optional().catch(void 0),
-	/** Frage mit Frist: ab wann ohne Antwort welche Vorgabe gilt. */
-	expires: object({
-		at: number(),
-		preset: string().max(80)
-	}).optional().catch(void 0),
-	chatId: idSchema,
-	chatTitle: string().max(200),
-	pcId: idSchema,
-	pcName: string().max(60)
-});
-new Intl.DateTimeFormat("de-DE", {
-	hour: "2-digit",
-	minute: "2-digit"
-});
-new Intl.DateTimeFormat("de-DE", { weekday: "long" });
-/** Nur diese Dienste. Die Adresse kommt vom Handy, der Vermittler ruft sie auf. */
-function isPushEndpoint(value) {
-	if (value.length > 2048 || !/^https:\/\/[\x21-\x7e]+$/.test(value) || /[\\#]/.test(value) || !URL.canParse(value)) return false;
-	const { hostname, port, username, password } = new URL(value);
-	if (port !== "" || username !== "" || password !== "") return false;
-	return hostname === "fcm.googleapis.com" || /^[a-z0-9-]+\.push\.apple\.com$/.test(hostname);
 }
 // protocol/src/relay.ts
 /**
@@ -10841,7 +10848,7 @@ var VAPID_FILE = "vapid.json";
 var TOKEN_SECONDS = 43200;
 var TIMEOUT_MS = 8e3;
 var RETRY_AFTER_MS = 2e3;
-/** Legt die Schlüssel beim ersten Start an. Beschädigte werden nie ersetzt: Alle Handys müssten sich neu anmelden. */
+/** Legt die Schlüssel beim ersten Start an. Beschädigte werden nie ersetzt: Alle Mobilgeräte müssten sich neu anmelden. */
 async function loadVapidKeys(dataDir) {
 	const file = join(dataDir, VAPID_FILE);
 	const text = await readOptional(file);
@@ -10857,7 +10864,7 @@ async function loadVapidKeys(dataDir) {
 			publicKey: publicPoint(privateKey)
 		};
 	} catch {
-		throw new StoreError(`${file} ist beschädigt. Lösche die Datei, dann schaltest du Meldungen an jedem Handy neu ein.`);
+		throw new StoreError(`${file} ist beschädigt. Lösche die Datei, dann schaltest du Meldungen an jedem Mobilgerät neu ein.`);
 	}
 	const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 	const pkcs8 = privateKey.export({
